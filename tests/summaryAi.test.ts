@@ -16,17 +16,33 @@ describe('buildSummaryPrompt', () => {
     expect(prompt.split(url)).toHaveLength(3)
   })
 
-  it('asks for the introduction and every ## and ### section, word by word', () => {
+  it('asks for the introduction and every ## and ### section, read word by word', () => {
     expect(prompt).toContain('word by word')
     expect(prompt).toContain('introduction')
     expect(prompt).toContain('"##"')
     expect(prompt).toContain('"###"')
   })
 
-  it('forbids own interpretation and invention when the page cannot be read', () => {
-    expect(prompt).toMatch(/Do NOT interpret/)
-    expect(prompt).toMatch(/cannot open the link/)
+  it('wants a faithful summary with no interpretation of its own', () => {
+    expect(prompt).toContain('faithful summary')
+    expect(prompt).toMatch(/Do not interpret/)
+    expect(prompt).toMatch(/not endorsing/)
+  })
+
+  it('asks for the rest of a cut-off page before giving up, and gives up only without any text of the article', () => {
+    expect(prompt).toMatch(/load the rest/)
+    expect(prompt).toMatch(/If you cannot read the page/)
     expect(prompt).toMatch(/do NOT write anything from your own knowledge/)
+    expect(prompt).toMatch(/only what you really read/)
+  })
+
+  it('tells the assistant to answer in Persian instead of containing any Persian itself', () => {
+    expect(prompt).toContain('in Persian (Farsi)')
+    expect(prompt).not.toMatch(/[\u0600-\u06FF]/)
+  })
+
+  it('lets a long answer continue in a second reply', () => {
+    expect(prompt).toMatch(/too long for one reply/)
   })
 
   it('media articles get the source / Arabic rules', () => {
@@ -41,9 +57,8 @@ describe('buildSummaryPrompt', () => {
     expect(book).toContain('"###"')
   })
 
-  it('is written in English apart from the one Persian failure message', () => {
-    const withoutFailure = prompt.replace(/متأسفانه[^\n]*/, '')
-    expect(withoutFailure).not.toMatch(/[\u0600-\u06FF]/)
+  it('stays short enough to travel in an address', () => {
+    expect(prompt.length).toBeLessThan(3500)
   })
 })
 

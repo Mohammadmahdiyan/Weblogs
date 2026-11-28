@@ -302,6 +302,8 @@ export interface ArticleSource {
   meta: ArticleMeta
   body: string
   show?: boolean
+  /** Books: the pages (`pages/<number>.md`), with media addresses already pointing at the published files. */
+  pages?: { number: number; title?: string; body: string }[]
 }
 
 /** Finds an article by its folder name or title (exact first, then a unique partial match). */
@@ -374,13 +376,12 @@ function seededRandom(seed: string): () => number {
   }
 }
 
-function isEligibleArticle(article: ArticleSource, isProduction: boolean): boolean {
-  return (
-    !isTestFolder(article.meta.slug) &&
-    !article.meta.adult &&
-    article.show !== false &&
-    (!isProduction || !article.meta.incomplete)
-  )
+/**
+ * Any article that is on the site may be the story of the day, finished or not (a story only quotes one section, and
+ * the article itself says when it is not finished). Test folders, adult articles and hidden ones never are.
+ */
+function isEligibleArticle(article: ArticleSource): boolean {
+  return !isTestFolder(article.meta.slug) && !article.meta.adult && article.show !== false
 }
 
 function eligibleSections(article: ArticleSource, plainText: (markdown: string) => string): ArticleSection[] {
@@ -394,11 +395,10 @@ function articleStory(
   scope: string,
   articles: ArticleSource[],
   plainText: (markdown: string) => string,
-  isProduction: boolean,
 ): StoryData | null {
   const random = seededRandom(`${date}:${scope}`)
   const order = articles
-    .filter((article) => isEligibleArticle(article, isProduction))
+    .filter((article) => isEligibleArticle(article))
     .sort(
       (left, right) =>
         (left.meta.category ?? '').localeCompare(right.meta.category ?? '') ||
@@ -431,60 +431,83 @@ export interface AutoStoriesData {
   branches: Record<string, StoryData>
 }
 
-/** Builds deterministic daily stories for the home scope, each category scope, and article branches. */
+/** Book pages that read well as a story on their own: enough text, not so long that a story becomes a chapter. */
+function eligiblePages(article: ArticleSource, plainText: (markdown: string) => string) {
+  return (article.pages ?? []).filter((page) => page.body.length <= 4000 && plainText(page.body).length >= 140)
+}
+
+/** One page of a random book (and, for a book without pages, one section of it), chosen by the date. */
+function bookStory(
+  date: string,
+  route: string,
+  articles: ArticleSource[],
+  plainText: (markdown: string) => string,
+): StoryData | null {
+  const random = seededRandom(`${date}:books-pages`)
+  const order = articles
+    .filter((article) => isEligibleArticle(article))
+    .sort((left, right) => left.meta.slug.localeCompare(right.meta.slug))
+  for (let index = order.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(random() * (index + 1))
+    ;[order[index], order[swap]] = [order[swap], order[index]]
+  }
+
+  for (const book of order) {
+    const pages = eligiblePages(book, plainText)
+    if (pages.length > 0) {
+      const page = pages[Math.floor(random() * pages.length)]
+      const base = `${route}/${book.meta.slug}`
+      return {
+        id: `${date}:book:${book.meta.slug}:${page.number}`,
+        source: 'article',
+        date,
+        expiresAt: storyDayEnd(date),
+        slides: [
+          {
+            kind: 'markdown',
+            markdown: page.body,
+            kicker: `${book.meta.title} — صفحه ${page.number.toLocaleString('fa-IR')}`,
+            link: { href: `${base}/${page.number}`, label: 'خواندن صفحه' },
+            textLength: plainText(page.body).length,
+          },
+        ],
+      }
+    }
+    const sections = (book.pages ?? []).length === 0 ? eligibleSections(book, plainText) : []
+    if (sections.length > 0) {
+      const section = sections[Math.floor(random() * sections.length)]
+      return {
+        id: `${date}:book:${book.meta.slug}:${section.heading}`,
+        source: 'article',
+        date,
+        expiresAt: storyDayEnd(date),
+        slides: [sectionSlide(book, section, plainText, route)],
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Builds the deterministic story of the day:
+ *  - the home page and everything under /media: one random section of a random article, picked from ALL the articles
+ *    of the media section;
+ *  - /books and everything under it: a random page of a random book.
+ * There are no per-folder stories any more: a folder's page shows the same story as its section.
+ */
 export function buildAutoStories(
   date: string,
   collections: { scope: 'media' | 'books'; route: string; articles: ArticleSource[] }[],
   plainText: (markdown: string) => string,
-  isProduction: boolean,
 ): AutoStoriesData {
-  const branches: Record<string, StoryData> = {}
   const sections: Record<'media' | 'books', StoryData | null> = { media: null, books: null }
 
   for (const { scope, route, articles } of collections) {
-    sections[scope] = articleStory(date, scope, articles, plainText, isProduction)
-    const groups = new Map<string, ArticleSource[]>()
-    const eligibleArticles = articles.filter((article) => isEligibleArticle(article, isProduction))
-
-    for (const article of eligibleArticles) {
-      const parent = article.meta.slug.includes('/')
-        ? article.meta.slug.slice(0, article.meta.slug.lastIndexOf('/'))
-        : ''
-      const key = `${route}${parent ? `/${parent}` : ''}`
-      const group = groups.get(key) ?? []
-      group.push(article)
-      groups.set(key, group)
-    }
-
-    for (const [branchRoute, group] of groups) {
-      const random = seededRandom(`${date}:${branchRoute}`)
-      const order = [...group].sort((left, right) => left.meta.slug.localeCompare(right.meta.slug))
-      for (let index = order.length - 1; index > 0; index -= 1) {
-        const swap = Math.floor(random() * (index + 1))
-        ;[order[index], order[swap]] = [order[swap], order[index]]
-      }
-
-      for (const article of order) {
-        const eligible = eligibleSections(article, plainText)
-        if (eligible.length === 0) continue
-
-        const section = eligible[Math.floor(random() * eligible.length)]
-        branches[branchRoute] = {
-          id: `${date}:branch:${branchRoute}:${article.meta.category ?? ''}:${article.meta.slug}:${section.heading}`,
-          source: 'article',
-          date,
-          expiresAt: storyDayEnd(date),
-          slides: [sectionSlide(article, section, plainText)],
-        }
-        break
-      }
-    }
+    sections[scope] =
+      scope === 'books' ? bookStory(date, route, articles, plainText) : articleStory(date, scope, articles, plainText)
   }
 
-  const homeArticles = collections.flatMap(({ articles }) => articles)
-  const home = articleStory(date, 'home', homeArticles, plainText, isProduction)
-
-  return { home, sections, branches }
+  return { home: sections.media ?? sections.books, sections, branches: {} }
 }
 
 function sectionSlide(

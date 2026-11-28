@@ -83,56 +83,101 @@ describe('story section links', () => {
       } as unknown as ArticleSource
     }
 
-    it('creates deterministic stories for each scope and eligible article branch', () => {
+    const pageBody = (text: string) => `${text} `.repeat(30)
+    const book = (slug: string, title: string, pages: number[]) =>
+      ({
+        ...source(slug, title, { category: 'books' }, 'مقدمه'),
+        pages: pages.map((number) => ({ number, body: pageBody(`متن صفحهٔ ${number} از کتاب`) })),
+      }) as ArticleSource
+
+    const mediaArticles = [
+      source('lives-nour/spider-house/one', 'مقالهٔ خانهٔ عنکبوت', { category: 'media' }),
+      source('lives-nour/motaghiya/two', 'مقالهٔ متقیه', { category: 'media' }),
+      source('lives-nour/new-branch/short', 'شاخهٔ تازه', { category: 'media' }, '## کوتاه\n\nسلام'),
+      source('_example-media/test', 'مقالهٔ آزمایشی', { category: 'media' }),
+    ]
+
+    it('makes one story for home and media, and one for books; there are no per-folder stories', () => {
       const result = buildAutoStories(
         '2026-11-06',
         [
-          {
-            scope: 'media',
-            route: '/media',
-            articles: [
-              source('lives-nour/spider-house/one', 'مقالهٔ خانهٔ عنکبوت', { category: 'media' }),
-              source('lives-nour/motaghiya/two', 'مقالهٔ متقیه', { category: 'media' }),
-              source('lives-nour/new-branch/short', 'شاخهٔ تازه', { category: 'media' }, '## کوتاه\n\nسلام'),
-              source('_example-media/test', 'مقالهٔ آزمایشی', { category: 'media' }),
-            ],
-          },
-          {
-            scope: 'books',
-            route: '/books',
-            articles: [source('answer-to-shobhat/book-one', 'کتاب پاسخ به شبهات', { category: 'books' })],
-          },
+          { scope: 'media', route: '/media', articles: mediaArticles },
+          { scope: 'books', route: '/books', articles: [book('answer-to-shobhat/book-one', 'کتاب پاسخ به شبهات', [1, 2, 3])] },
         ],
         plain,
-        false,
       )
 
-      expect(Object.keys(result.branches).sort()).toEqual([
-        '/books/answer-to-shobhat',
-        '/media/lives-nour/motaghiya',
-        '/media/lives-nour/spider-house',
-      ])
-      expect(result.home?.slides).toHaveLength(1)
+      expect(result.branches).toEqual({})
       expect(result.sections.media?.slides).toHaveLength(1)
+      expect(result.sections.media?.slides[0].markdown).toMatch(/^## /)
+      expect(result.home).toEqual(result.sections.media)
       expect(result.sections.books?.slides).toHaveLength(1)
-      expect(result.branches['/media/lives-nour/spider-house'].slides).toHaveLength(1)
-      expect(result.branches['/media/lives-nour/spider-house'].slides[0].markdown).toMatch(/^## /)
     })
 
-    it('filters adult, test, hidden, and production-incomplete articles', () => {
+    it('picks from ALL the media articles, whatever folder they are in, and changes with the date', () => {
+      const kickers = new Set<string>()
+      for (let day = 1; day <= 28; day += 1) {
+        const date = `2026-11-${String(day).padStart(2, '0')}`
+        const result = buildAutoStories(date, [{ scope: 'media', route: '/media', articles: mediaArticles }], plain)
+        kickers.add(result.sections.media?.slides[0].kicker ?? '')
+        // The same date always gives the same story.
+        expect(buildAutoStories(date, [{ scope: 'media', route: '/media', articles: mediaArticles }], plain)).toEqual(result)
+      }
+      expect(kickers).toEqual(new Set(['مقالهٔ خانهٔ عنکبوت', 'مقالهٔ متقیه']))
+    })
+
+    it('shows a random page of a random book, linked to that page', () => {
+      const books = [book('a/one', 'کتاب یک', [1, 2, 3]), book('a/two', 'کتاب دو', [10, 11])]
+      const seen = new Set<string>()
+      for (let day = 1; day <= 28; day += 1) {
+        const result = buildAutoStories(`2026-11-${String(day).padStart(2, '0')}`, [{ scope: 'books', route: '/books', articles: books }], plain)
+        const slide = result.sections.books?.slides[0]
+        expect(slide?.markdown).toMatch(/^متن صفحهٔ \d+ از کتاب/)
+        expect(slide?.link?.href).toMatch(/^\/books\/a\/(one\/[123]|two\/1[01])$/)
+        seen.add(slide?.link?.href ?? '')
+      }
+      expect(seen.size).toBeGreaterThan(2)
+    })
+
+    it('skips book pages that are too short or too long, and a book with no usable page', () => {
+      const odd = {
+        ...source('b/odd', 'کتاب عجیب', { category: 'books' }, 'مقدمه'),
+        pages: [
+          { number: 1, body: 'کوتاه' },
+          { number: 2, body: 'الف'.repeat(4001) },
+        ],
+      } as ArticleSource
+      const good = book('b/good', 'کتاب خوب', [7])
+      for (let day = 1; day <= 10; day += 1) {
+        const result = buildAutoStories(`2026-11-${String(day).padStart(2, '0')}`, [{ scope: 'books', route: '/books', articles: [odd, good] }], plain)
+        expect(result.sections.books?.slides[0].link?.href).toBe('/books/b/good/7')
+      }
+    })
+
+    it('uses the home story from books when there is nothing in media', () => {
+      const result = buildAutoStories(
+        '2026-11-06',
+        [
+          { scope: 'media', route: '/media', articles: [] },
+          { scope: 'books', route: '/books', articles: [book('c/book', 'کتاب', [1])] },
+        ],
+        plain,
+      )
+      expect(result.sections.media).toBeNull()
+      expect(result.home).toEqual(result.sections.books)
+    })
+
+    it('filters adult, test and hidden articles, but not unfinished ones', () => {
       const articles = [
         source('adult/article', 'مقالهٔ بزرگسال', { category: 'media', adult: true }),
-        source('unfinished/article', 'مقالهٔ ناتمام', { category: 'media', incomplete: true }),
         source('hidden/article', 'مقالهٔ پنهان', { category: 'media', show: false }),
         source('_example-media/test', 'مقالهٔ آزمایشی', { category: 'media' }),
-        source('eligible/article', 'مقالهٔ واجد شرایط', { category: 'media' }),
+        source('unfinished/article', 'مقالهٔ ناتمام', { category: 'media', incomplete: true }),
       ]
-      const development = buildAutoStories('2026-11-06', [{ scope: 'media', route: '/media', articles }], plain, false)
-
-      const production = buildAutoStories('2026-11-06', [{ scope: 'media', route: '/media', articles }], plain, true)
-      expect(Object.keys(development.branches).sort()).toEqual(['/media/eligible', '/media/unfinished'])
-      expect(Object.keys(production.branches)).toEqual(['/media/eligible'])
-      expect(production.home?.slides[0].kicker).toBe('مقالهٔ واجد شرایط')
+      for (let day = 1; day <= 10; day += 1) {
+        const result = buildAutoStories(`2026-11-${String(day).padStart(2, '0')}`, [{ scope: 'media', route: '/media', articles }], plain)
+        expect(result.home?.slides[0].kicker).toBe('مقالهٔ ناتمام')
+      }
     })
 
     it('requires a level-two section with 140–4000 markdown characters', () => {
@@ -147,10 +192,9 @@ describe('story section links', () => {
         '2026-11-06',
         [{ scope: 'media', route: '/media', articles: [source('article', 'مقاله', { category: 'media' }, body)] }],
         plain,
-        false,
       )
 
-      expect(result.branches['/media'].slides[0].markdown).toMatch(/^## معتبر/)
+      expect(result.sections.media?.slides[0].markdown).toMatch(/^## معتبر/)
     })
   })
 

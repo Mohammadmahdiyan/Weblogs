@@ -678,9 +678,9 @@ async function buildContent(): Promise<void> {
   const storyArticles = built.map(({ collection, articles }) => ({
     scope: collection.id,
     route: `/${collection.id}`,
-    articles: articles.map(({ meta, body, show }) => ({ meta, body, show })),
+    articles: articles.map(({ meta, body, show, pages }) => ({ meta, body, show, pages })),
   }))
-  const autoStories = buildAutoStories(date, storyArticles, plainText, isProduction)
+  const autoStories = buildAutoStories(date, storyArticles, plainText)
   const states = await readStoryStates()
   const allArticles = storyArticles.flatMap(({ articles }) => articles)
   const manualHome = await buildStory({

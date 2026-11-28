@@ -42,56 +42,63 @@ export function summaryAiAddress(ai: SummaryAi, prompt: string): string {
 /** Does opening this assistant already put the prompt in its chat box? */
 export const prefillsPrompt = (ai: SummaryAi, prompt: string): boolean => summaryAiAddress(ai, prompt) !== ai.url
 
-/** What the assistant must answer when it cannot read the page (this one sentence is Persian: the reader sees it). */
-const FAILURE_MESSAGE =
-  'متأسفانه نتوانستم لینک را باز کنم یا نتوانستم صفحه را بخوانم. به سایت برگرد و یک هوش مصنوعی دیگر را انتخاب کن:'
-
 export type SummaryKind = 'media' | 'books'
 
 /**
- * The prompt (in English) for one page. `url` is the page's own address, with no query or fragment.
- * Articles of the media section also get the rules for quotations, sources and Arabic text.
+ * The prompt (in English only; the assistant is told to answer in Persian) for one page. `url` is the page's own
+ * address, with no query or fragment. Articles of the media section also get the rules for quotations, sources and
+ * Arabic text.
+ *
+ * Why it is written this way: a prompt that is too strict about «if you cannot read it everything, refuse» makes
+ * assistants refuse as soon as their page tool returns a long page cut short, so the prompt first asks them to load
+ * the rest, and only then to give up; and it says plainly that the task is a faithful summary of what a text says
+ * (not an endorsement), so that a sharp-edged text is summarized instead of declined.
  */
 export function buildSummaryPrompt(url: string, kind: SummaryKind): string {
   const parts: string[] = [
+    `Please summarize this web page for me:\n\n${url}`,
+
     [
-      'Open this exact page and read it carefully, word by word, from the first line to the last. Do not skim, do not skip anything:',
-      '',
-      url,
+      'How to read it: open the address with your web / browsing tool and read the whole page carefully, word by word, from the first line to the last. If the page comes back cut off, load the rest (the next part, or open it again) until you have all of it.',
     ].join('\n'),
 
     [
-      'Then write an accurate, detailed summary of the page in Persian (Farsi):',
-      '- first the introduction (the text before the first second-level heading),',
-      '- then EVERY second-level section ("##") and EVERY third-level section ("###"), in the order they appear on the page. Do not leave any of them out. Use the headings of the page as the headings of your summary.',
+      'What to write: an accurate, detailed summary in Persian (Farsi).',
+      '- Begin with the introduction (the text before the first "##" heading).',
+      '- Then cover EVERY second-level section ("##") and EVERY third-level section ("###"), in the order they appear. Do not leave any of them out, and use the headings of the page as the headings of your summary.',
       '- Text under deeper headings ("####" and below) belongs to the section above it: cover it there.',
     ].join('\n'),
 
     [
-      'Important rules:',
-      '- Do NOT interpret, explain, comment on, judge or add anything of your own. I do not want your commentary or your outside knowledge.',
-      '- The summary must convey exactly what the full text means: the same claims, the same arguments, the same meaning, only shorter. Do not change, soften, strengthen or reorder the meaning.',
+      'Accuracy: this is a faithful summary of what the text says. You are only reporting its content, not endorsing, judging or correcting it.',
+      '- Do not interpret, explain, comment on or add anything of your own: no opinions, no outside knowledge.',
+      '- The summary must carry exactly the meaning of the full text: the same claims and arguments, nothing added, nothing dropped, nothing made weaker or stronger.',
     ].join('\n'),
   ]
 
   if (kind === 'media') {
     parts.push(
       [
-        'What MUST be in the summary (100%):',
-        '- The pages are full of quotations (narrations, sayings, verses, texts of scholars). Very probably (about 90%) a quotation comes with its source (the book, volume, page, number, narrator chain or whatever the page gives). If a quotation has a source, the source MUST appear in the summary, written exactly as on the page. Put it right where you summarize that quotation, together with (a) a short Persian summary of its translation and (b) the exact Arabic text, copied letter for letter from the page.',
-        '- If a quotation has no source but has an Arabic text, put the complete Arabic text in the summary, copied exactly, together with a short Persian summary of its translation.',
-        '- If a quoted text has no Arabic text, do not shorten its Persian text: put it in the summary in full.',
-        '- Never change, correct, re-type or paraphrase the Arabic. Copy it as it is.',
+        'This page quotes narrations and other texts, usually with their sources. The following MUST be in the summary:',
+        '1. The source of a quotation (book, volume, page, number, chain of narrators, or whatever the page gives; about 90% of the quotations have one). When a quotation has a source, write the source exactly as the page does, right where you summarize that quotation, together with (a) a short Persian summary of its translation and (b) the exact Arabic text, copied unchanged from the page.',
+        '2. If a quotation has no source but has an Arabic text, put the complete Arabic text in the summary, copied unchanged, together with a short Persian summary of its translation.',
+        '3. If a quoted passage has no Arabic text, do not shorten its Persian text: put it in the summary in full.',
+        'Never change, correct, re-type or paraphrase the Arabic. Copy it exactly as it is.',
       ].join('\n'),
     )
   }
 
   parts.push(
     [
-      'If you cannot open the link, or you cannot read the page (or only part of it), do NOT write a summary and do NOT write anything from your own knowledge or from guessing what the page might say. Reply with only this Persian message and then the address below, so that I can go back to the site and choose another AI:',
+      'If the summary is too long for one reply, stop after a complete section and tell me, in Persian, to ask you to continue; then carry on from the next section.',
+    ].join('\n'),
+
+    [
+      'If you cannot read the page: when you have no way to open the address, or what you get back is empty, an error, or only a title and a short description without the text of the article, do NOT write a summary and do NOT write anything from your own knowledge or from guessing what the page might say. Instead answer briefly, in Persian and in your own words, with three things: that you are sorry, you could not open the link or could not read the page; that I should go back to the website and choose a different AI; and this address, so that I can go back to the same page:',
       '',
-      FAILURE_MESSAGE,
       url,
+      '',
+      'If you could read only part of the page, summarize only what you really read, and say in Persian which sections you could not read.',
     ].join('\n'),
   )
 
