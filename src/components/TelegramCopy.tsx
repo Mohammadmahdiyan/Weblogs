@@ -1,15 +1,9 @@
 import { useEffect, type RefObject } from 'react'
-import { Copy, Link2Off } from 'lucide-react'
+import { Copy, Link2Off, ListChecks } from 'lucide-react'
 import { ToastContainer, toast } from 'react-toastify'
-import { copyToClipboard, isTouchDevice } from '../lib/clipboard'
-import { telegramFromMarkdown, telegramPart, type TelegramOptions, type TelegramPartKind, type TelegramPayload } from '../lib/telegram'
-
-/** Telegram on phones has no way to paste a quote (it drops the HTML <blockquote>, and has no typed markup for one): wrap quotes in « … » there, in both halves of the clipboard. */
-const telegramOptions = (pageUrl: string, links = true): TelegramOptions => ({
-  plainQuote: isTouchDevice() ? 'guillemets' : 'marker',
-  pageUrl,
-  links,
-})
+import { copyToClipboard } from '../lib/clipboard'
+import { telegramFromMarkdown, telegramPart, type TelegramPartKind, type TelegramPayload } from '../lib/telegram'
+import { telegramOptions } from '../lib/telegramOptions'
 
 const PART_LABEL: Record<TelegramPartKind, string> = { section: 'بخش', quote: 'نقل‌قول' }
 
@@ -43,11 +37,14 @@ export function TelegramCopy({
   markdown,
   bodyRef,
   pageUrl,
+  onSelectMode,
 }: {
   markdown: string
   bodyRef: RefObject<HTMLElement | null>
   /** The article's own address: it makes links such as `#section` work once pasted into Telegram. */
   pageUrl: string
+  /** Starts the selection mode (BlockSelection.tsx): tick the blocks to copy. */
+  onSelectMode: () => void
 }) {
   useEffect(() => {
     const body = bodyRef.current
@@ -55,6 +52,8 @@ export function TelegramCopy({
 
     const onClick = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return
+      // In the selection mode a click ticks a block instead.
+      if (body.querySelector('[data-select-mode]')) return
       // Links, buttons (accordion titles, spoilers, images…) keep their own job, and so does selecting text.
       if (event.target.closest('a, button, summary, input, select, textarea')) return
       if (window.getSelection()?.toString()) return
@@ -106,6 +105,15 @@ export function TelegramCopy({
         >
           <Link2Off aria-hidden="true" className="size-4" />
           کپی بدون لینک (برای گروه‌ها)
+        </button>
+        <button
+          type="button"
+          onClick={onSelectMode}
+          title="بخش‌های دلخواه را تیک بزنید (کلیک، یا نگه‌داشتن و کشیدن) و فقط همان‌ها را کپی کنید"
+          className="md-button inline-flex min-h-10 items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-2 text-sm font-semibold text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]"
+        >
+          <ListChecks aria-hidden="true" className="size-4" />
+          انتخاب بخش‌ها برای کپی
         </button>
       </div>
       <ToastContainer position="bottom-center" rtl newestOnTop limit={3} autoClose={4000} />

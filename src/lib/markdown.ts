@@ -189,6 +189,34 @@ export const remarkSourceOffsets: Plugin<[], MdastRoot> = () => (tree) => {
   })
 }
 
+/**
+ * Wraps every top-level block of the article (paragraph, heading, list, quote, picture, component …) in
+ * `<div data-block data-block-src=… data-block-end=…>` with an empty check-mark element in front. Normally the wrapper
+ * changes nothing; in the selection mode of the article page (BlockSelection.tsx) each wrapper is one element that
+ * can be ticked, and the two numbers say which part of the source it came from, so `telegramBlocks` can copy exactly it.
+ * Runs after every other transform, so it wraps what is really shown.
+ */
+export const remarkBlockSelect: Plugin<[], MdastRoot> = () => (tree) => {
+  tree.children = tree.children.flatMap((node) => {
+    if (node.type === 'html' || node.type === 'definition') return [node]
+    let start = Number.POSITIVE_INFINITY
+    let end = Number.NEGATIVE_INFINITY
+    visit(node, (inner) => {
+      const position = inner.position
+      if (position?.start.offset !== undefined) start = Math.min(start, position.start.offset)
+      if (position?.end.offset !== undefined) end = Math.max(end, position.end.offset)
+    })
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return [node]
+    const check = { type: 'blockCheck', children: [], data: { hName: 'span', hProperties: { className: ['block-check'], ariaHidden: 'true' } } }
+    const wrapper = {
+      type: 'blockWrap',
+      children: [check, node],
+      data: { hName: 'div', hProperties: { dataBlock: '', dataBlockSrc: String(start), dataBlockEnd: String(end) } },
+    }
+    return [wrapper as unknown as typeof node]
+  })
+}
+
 export const remarkComponents: Plugin<[], MdastRoot> = () => (tree) => {
   visit(tree, (node) => {
     if (isDirectiveNode(node)) setDirectiveElement(node)
@@ -494,6 +522,7 @@ export function createMarkdownProcessor(components: MarkdownComponents) {
     .use(remarkHeadingLevels)
     .use(remarkComponents)
     .use(remarkSourceOffsets)
+    .use(remarkBlockSelect)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)
     .use(rehypeSlug)

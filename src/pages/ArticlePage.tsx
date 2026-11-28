@@ -22,6 +22,7 @@ import { IncompleteNotice } from '../components/IncompleteNotice'
 import { TelegramCopy } from '../components/TelegramCopy'
 import { SelectionCopyMenu } from '../components/SelectionCopyMenu'
 import { SummaryButton } from '../components/SummaryButton'
+import { BlockSelection } from '../components/BlockSelection'
 import { HiddenArticlePage } from './HiddenArticlePage'
 import { NotFoundPage } from './NotFoundPage'
 import { confirmAdultAccess, useAdultAccess } from '../lib/adultAccess'
@@ -166,6 +167,8 @@ export function ArticlePage({
   const adultConfirmed = useAdultAccess()
   const bodyRef = useRef<HTMLDivElement>(null)
   const [bodyState, setBodyState] = useState<{ key: string; markdown?: string; error?: boolean } | null>(null)
+  // The page (by its body key) whose blocks are being ticked for copying; null when the selection mode is off.
+  const [selectingFor, setSelectingFor] = useState<string | null>(null)
   const markdown = bodyState?.key === bodyKey ? (bodyState.markdown ?? null) : null
   const bodyError =
     (bodyState?.key === bodyKey && bodyState.error === true) ||
@@ -462,7 +465,19 @@ export function ArticlePage({
             {markdown !== null && <MarkdownRenderer markdown={markdown} className="[&_h2]:scroll-mt-24" />}
           </div>
 
-          {markdown !== null && <TelegramCopy markdown={markdown} bodyRef={bodyRef} pageUrl={pageUrl} />}
+          {markdown !== null && (
+            <TelegramCopy markdown={markdown} bodyRef={bodyRef} pageUrl={pageUrl} onSelectMode={() => setSelectingFor(bodyKey)} />
+          )}
+          {markdown !== null && (
+            <BlockSelection
+              key={bodyKey}
+              bodyRef={bodyRef}
+              markdown={markdown}
+              pageUrl={pageUrl}
+              active={selectingFor === bodyKey}
+              onClose={() => setSelectingFor(null)}
+            />
+          )}
           {markdown !== null && <SelectionCopyMenu bodyRef={bodyRef} articleUrl={pageUrl} />}
 
           {/* `sources:` of the frontmatter: one closed accordion at the end of the article (for a book: of its introduction). */}

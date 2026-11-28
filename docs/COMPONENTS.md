@@ -120,6 +120,8 @@ The modal uses a native dialog for focus trapping and Escape-to-close. Popovers 
 
 `link` is the video / audio file (or an https URL) and `cover` is the picture shown before the video is played. A comma between attributes is allowed, a space works too. The older names `src` and `poster` still work.
 
+`alt` (also on `::audio`) describes the video like the alt text of a picture: `::video{link="./clip.mp4", alt="فیلم سخنرانی"}` (`![فیلم سخنرانی](./clip.mp4)` does the same). Screen readers and the tooltip use it, and a copy for Telegram writes it instead of the file name, linked to the file (see README, «متن جایگزین (alt) عکس و ویدیو در کپی»).
+
 A gallery accepts photos, GIFs and videos (`![](a.mp4)` or `::video`), one per line, in any mix. They go to the lightbox as one navigable set. Layout by count at 100% font size: 1 = plain media, 2 = side by side, 3 = 2 + 1 full width, 4 = 2 × 2, 5 = 3 + 2, 6 = 3 + 3, more continue with rows of up to 3; larger font size → fewer per row, smaller → more (`src/lib/gallery.ts`). Ordinary Markdown images ending in `.mp4` or `.webm` become video players; `.mp3`, `.ogg`, `.wav`, and `.m4a` become audio players. Images and videos call the Part 5 lightbox hook.
 
 ## Status and Inputs

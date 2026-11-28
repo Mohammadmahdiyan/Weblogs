@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { prepareSource, telegramFromMarkdown, telegramPart } from '../src/lib/telegram.ts'
+import { prepareSource, telegramBlocks, telegramFromMarkdown, telegramPart } from '../src/lib/telegram.ts'
 
 const offsetOf = (markdown: string, snippet: string) => prepareSource(markdown).indexOf(snippet)
 
@@ -114,8 +114,8 @@ describe('enters and images', () => {
     expect(telegramFromMarkdown('> نقل\nادامه').text).toBe('> نقل\n> ادامه')
   })
 
-  it('writes a picture as «عکس» (never its file name or alt text); a video or sound keeps its file name', () => {
-    expect(telegramFromMarkdown('![عکس پروژه](./17hazar-in-qadir-top-site.png)').text).toBe('عکس')
+  it('writes a picture as «عکس» (never its file name) unless it has an alt text; a video or sound keeps its file name', () => {
+    expect(telegramFromMarkdown('![](./17hazar-in-qadir-top-site.png)').text).toBe('عکس')
     expect(telegramFromMarkdown('![](./photos/my%20pic.png?v=2)').text).toBe('عکس')
     expect(telegramFromMarkdown('![](./a.mp4)').text).toBe('a.mp4')
     expect(telegramFromMarkdown('::video{link="./clip.mp4", cover="./c.jpg"}').text).toBe('clip.mp4')
@@ -198,5 +198,51 @@ describe('links: false (a copy for groups)', () => {
   it('does not leak into the next copy', () => {
     telegramFromMarkdown('[a](https://example.com)', options)
     expect(telegramFromMarkdown('[a](https://example.com)').html).toBe('<a href="https://example.com">a</a>')
+  })
+})
+
+describe('alt text of pictures, videos and sounds', () => {
+  it('is written instead of «عکس» / the file name, and links to the file', () => {
+    const picture = telegramFromMarkdown('![سند امام با امام](https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112)')
+    expect(picture.html).toBe('<a href="https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112">سند امام با امام</a>')
+    expect(picture.text).toBe('سند امام با امام (https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112)')
+
+    const video = telegramFromMarkdown('::video{link="https://example.com/v/clip.mp4" alt="فیلم سخنرانی"}')
+    expect(video.html).toBe('<a href="https://example.com/v/clip.mp4">فیلم سخنرانی</a>')
+    expect(telegramFromMarkdown('![فیلم دیگر](https://example.com/b.mp4)').html).toBe('<a href="https://example.com/b.mp4">فیلم دیگر</a>')
+  })
+
+  it('is just the words when the file has no address, and in a copy without links', () => {
+    expect(telegramFromMarkdown('![عکس پروژه](./a.png)').text).toBe('عکس پروژه')
+    expect(telegramFromMarkdown('![سند](https://example.com/a.png)', { links: false }).text).toBe('سند')
+  })
+
+  it('does not take a number, and pictures without alt are numbered among themselves', () => {
+    const text = telegramFromMarkdown('![الف](a.png)\n\n![](b.png)\n\n![ب](c.png)\n\n![](d.png)').text
+    expect(text).toBe('الف\n\nعکس اول\n\nب\n\nعکس دوم')
+  })
+})
+
+describe('telegramBlocks (selection mode)', () => {
+  const markdown = '# عنوان\n\nپاراگراف اول با [لینک](https://example.com/a)\n\n## بخش\n\nپاراگراف دوم\n\n> نقل'
+  const range = (needle: string) => ({ start: markdown.indexOf(needle), end: markdown.indexOf(needle) + needle.length })
+
+  it('copies only the chosen blocks, each by itself (a heading is not its whole section), in article order', () => {
+    const payload = telegramBlocks(markdown, [range('پاراگراف دوم'), range('## بخش')])
+    expect(payload?.html).toBe('<b>بخش</b><br><br>پاراگراف دوم')
+    expect(payload?.text).toBe('**بخش**\n\nپاراگراف دوم')
+  })
+
+  it('keeps links, or leaves them out when asked', () => {
+    expect(telegramBlocks(markdown, [range('پاراگراف اول')])?.html).toContain('<a href="https://example.com/a">لینک</a>')
+    expect(telegramBlocks(markdown, [range('پاراگراف اول')], { links: false })?.html).toBe('پاراگراف اول با لینک')
+  })
+
+  it('copies a quote as a quote', () => {
+    expect(telegramBlocks(markdown, [range('> نقل')])?.html).toBe('<blockquote>نقل</blockquote>')
+  })
+
+  it('gives nothing when nothing is chosen', () => {
+    expect(telegramBlocks(markdown, [])).toBeNull()
   })
 })

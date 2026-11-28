@@ -88,10 +88,11 @@ type MediaKind = 'image' | 'video' | 'audio'
 type Inline =
   | string
   /**
-   * A picture is written «عکس» (numbered «عکس اول، عکس دوم …» when there are several, the pasted text links to the
-   * picture); a video / sound is written as its file name (numbered when there are several of the same kind).
+   * A picture, video or sound with an alt text (`![alt](file)`, `::video{link=… alt=…}`) is written as that alt text,
+   * and the text links to the file. Without one a picture is written «عکس» (numbered «عکس اول، عکس دوم …» when there
+   * are several) and a video / sound as its file name (numbered when there are several of the same kind).
    */
-  | { kind: 'media'; media: MediaKind; name: string; number?: number; href?: string }
+  | { kind: 'media'; media: MediaKind; name: string; alt?: string; number?: number; href?: string }
   | { kind: 'b' | 'i' | 'u' | 's' | 'code' | 'spoiler'; children: Inline[] }
   | { kind: 'a'; href: string; children: Inline[] }
 
@@ -232,12 +233,13 @@ function pictureHref(url: string): string | null {
 }
 
 /** A picture, video or sound cannot be pasted as text, so only the name of its file is written. */
-function mediaOf(url: string, fallback: string, kind?: MediaKind): Inline {
+function mediaOf(url: string, fallback: string, kind?: MediaKind, alt?: string): Inline {
   const name = fileName(url) || fallback
+  const label = (alt ?? '').replace(/\s+/g, ' ').trim()
   const media: MediaKind = kind ?? (VIDEO_FILE.test(name) ? 'video' : AUDIO_FILE.test(name) ? 'audio' : 'image')
   // Every kind can be opened from its address: the label of a picture, a video or a sound is a link to the file.
   const href = context.links ? pictureHref(url) : null
-  return { kind: 'media', media, name, ...(href ? { href } : {}) }
+  return { kind: 'media', media, name, ...(label ? { alt: label } : {}), ...(href ? { href } : {}) }
 }
 
 function inlines(nodes: MdNode[] = []): Inline[] {
@@ -285,7 +287,7 @@ function inlines(nodes: MdNode[] = []): Inline[] {
         break
       }
       case 'image':
-        push(mediaOf(node.url ?? '', (node.alt ?? '').trim() || (node.title ?? '').trim()))
+        push(mediaOf(node.url ?? '', (node.alt ?? '').trim() || (node.title ?? '').trim(), undefined, node.alt ?? ''))
         break
       case 'imageReference':
         break
@@ -375,7 +377,7 @@ function blocksOf(node: MdNode): Block[] {
       if (onlyImages) {
         const files = children
           .filter((child) => child.type === 'image')
-          .map((child): Inline => mediaOf(child.url ?? '', (child.alt ?? '').trim()))
+          .map((child): Inline => mediaOf(child.url ?? '', (child.alt ?? '').trim(), undefined, child.alt ?? ''))
         return text(joinLines(files.map((file) => [file])))
       }
       return text(trimEdges(inlines(children)))
@@ -418,7 +420,8 @@ function blocksOf(node: MdNode): Block[] {
     }
     case 'leafDirective': {
       const url = mediaUrl(node)
-      if (node.name === 'video' || node.name === 'audio') return url ? text([mediaOf(url, '', node.name)]) : []
+      if (node.name === 'video' || node.name === 'audio')
+        return url ? text([mediaOf(url, '', node.name, node.attributes?.alt ?? '')]) : []
       if (['youtube', 'aparat', 'instagram', 'embed'].includes(node.name ?? '') && /^https?:\/\//i.test(url))
         return text([url])
       return []
@@ -477,8 +480,9 @@ const ORDINALS = [
   'بیستم',
 ]
 
-/** «عکس» / «عکس اول» / «عکس دوم»…; a video or sound keeps its file name. */
-function mediaLabel(item: { media: MediaKind; name: string; number?: number }): string {
+/** The alt text when there is one; else «عکس» / «عکس اول» / «عکس دوم»…; a video or sound keeps its file name. */
+function mediaLabel(item: { media: MediaKind; name: string; alt?: string; number?: number }): string {
+  if (item.alt) return item.alt
   if (item.media === 'image') {
     if (!item.number) return 'عکس'
     return `عکس ${ORDINALS[item.number - 1] ?? item.number.toLocaleString('fa-IR')}`
@@ -552,7 +556,10 @@ function numberMedia(blocks: Block[]): void {
   const walkInline = (items: Inline[]) => {
     for (const item of items) {
       if (typeof item === 'string') continue
-      if (item.kind === 'media') found[item.media].push(item)
+      // A picture with an alt text is called by it, so it takes no number.
+      if (item.kind === 'media') {
+        if (!item.alt) found[item.media].push(item)
+      }
       else walkInline(item.children)
     }
   }
@@ -585,6 +592,26 @@ function payloadOf(blocks: Block[], options: TelegramOptions = {}): TelegramPayl
 /** The whole article. */
 export function telegramFromMarkdown(markdown: string, options: TelegramOptions = {}): TelegramPayload {
   return withContext(options, () => payloadOf(blocksOf(parse(markdown)), options))
+}
+
+/**
+ * The chosen blocks of the article, each by the range `[start, end)` of its source (what the selection mode of the
+ * article page sends, see `remarkBlockSelect` in markdown.ts): every top-level block that starts inside one of the ranges
+ * is copied, by itself (a heading gives just the heading, not its section), in the order of the article.
+ */
+export function telegramBlocks(
+  markdown: string,
+  ranges: readonly { start: number; end: number }[],
+  options: TelegramOptions = {},
+): TelegramPayload | null {
+  return withContext(options, () => {
+    const chosen = (parse(markdown).children ?? []).filter((node) => {
+      const offset = node.position?.start.offset
+      return offset !== undefined && ranges.some((range) => offset >= range.start && offset < range.end)
+    })
+    const payload = payloadOf(chosen.flatMap(blocksOf), options)
+    return payload.text ? payload : null
+  })
 }
 
 /** Block types a click can copy: headings and quotes (they carry `data-src`, see `remarkSourceOffsets` in markdown.ts). */

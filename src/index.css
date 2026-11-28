@@ -919,6 +919,79 @@ img.image-loading {
   }
 }
 
+/* ───────────── selection mode (BlockSelection.tsx): tick blocks of the article, like choosing messages in Telegram */
+.block-check {
+  display: none;
+}
+.article-body[data-select-mode] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.article-body[data-select-mode] > [data-block] {
+  position: relative;
+  padding-block: 0.2rem;
+  padding-inline-start: 2.8rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.article-body[data-select-mode] > [data-block]:hover {
+  background: color-mix(in srgb, var(--brand) 6%, transparent);
+}
+.article-body[data-select-mode] > [data-block][data-selected='true'] {
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+}
+.article-body[data-select-mode] > [data-block]:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+.article-body[data-select-mode] > [data-block] > .block-check {
+  position: absolute;
+  inset-inline-start: 0.6rem;
+  top: 0.55rem;
+  z-index: 1;
+  display: block;
+  box-sizing: border-box;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid var(--border-strong);
+  border-radius: 9999px;
+  background: var(--surface);
+  /* A finger that starts on the check mark drags it along the blocks instead of scrolling the page. */
+  touch-action: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.article-body[data-select-mode] > [data-block] > .block-check::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 0.35rem;
+  height: 0.7rem;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  opacity: 0;
+  transform: translate(-50%, -55%) rotate(45deg);
+}
+.article-body[data-select-mode] > [data-block][data-selected='true'] > .block-check {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+.article-body[data-select-mode] > [data-block][data-selected='true'] > .block-check::after {
+  opacity: 1;
+}
+/* Nothing inside a block reacts to the pointer meanwhile: a click only ticks the block. */
+.article-body[data-select-mode] > [data-block] > :not(.block-check) {
+  pointer-events: none;
+}
+.article-body[data-select-mode] .md-heading-link {
+  display: none !important;
+}
+
 /* The box under selected article text: copy as a Telegram link / Markdown link / plain text (SelectionCopyMenu.tsx). */
 .selection-menu {
   position: absolute;
