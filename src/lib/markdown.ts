@@ -201,8 +201,13 @@ export const remarkSourceOffsets: Plugin<[], MdastRoot> = () => (tree) => {
  * Runs after every other transform, so it wraps what is really shown.
  */
 export const remarkBlockSelect: Plugin<[], MdastRoot> = () => (tree) => {
-  tree.children = tree.children.flatMap((node) => {
-    if (node.type === 'html' || node.type === 'definition') return [node]
+  type Block = MdastRoot['children'][number]
+  const wrapped: Block[] = []
+  for (const node of tree.children) {
+    if (node.type === 'html' || node.type === 'definition') {
+      wrapped.push(node)
+      continue
+    }
     let start = Number.POSITIVE_INFINITY
     let end = Number.NEGATIVE_INFINITY
     visit(node, (inner) => {
@@ -210,15 +215,19 @@ export const remarkBlockSelect: Plugin<[], MdastRoot> = () => (tree) => {
       if (position?.start.offset !== undefined) start = Math.min(start, position.start.offset)
       if (position?.end.offset !== undefined) end = Math.max(end, position.end.offset)
     })
-    if (!Number.isFinite(start) || !Number.isFinite(end)) return [node]
+    if (!Number.isFinite(start) || !Number.isFinite(end)) {
+      wrapped.push(node)
+      continue
+    }
     const check = { type: 'blockCheck', children: [], data: { hName: 'span', hProperties: { className: ['block-check'], ariaHidden: 'true' } } }
     const wrapper = {
       type: 'blockWrap',
       children: [check, node],
       data: { hName: 'div', hProperties: { dataBlock: '', dataBlockSrc: String(start), dataBlockEnd: String(end) } },
     }
-    return [wrapper as unknown as typeof node]
-  })
+    wrapped.push(wrapper as unknown as Block)
+  }
+  tree.children = wrapped
 }
 
 export const remarkComponents: Plugin<[], MdastRoot> = () => (tree) => {
