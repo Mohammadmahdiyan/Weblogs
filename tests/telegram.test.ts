@@ -17,8 +17,9 @@ describe('telegramFromMarkdown', () => {
     expect(text).toContain('> نقل')
     expect(text).toContain('سایت (https://example.com)')
     expect(html).toContain('<blockquote>نقل</blockquote>')
-    expect(html).toContain('<a href="https://example.com">سایت</a>')
-    expect(html).toMatch(/<a href="https?:\/\/[^"]+\/blog\/a">مقاله<\/a>/)
+    // Telegram drops the <a href> of pasted HTML, so the address is written out after the words.
+    expect(html).toContain('سایت (<a href="https://example.com">https://example.com</a>)')
+    expect(html).toMatch(/مقاله \(<a href="(https?:\/\/[^"]+\/blog\/a)">\1<\/a>\)/)
   })
 
   it('makes headings bold, lists with bullets, writes an image as «عکس» and drops relative links', () => {
@@ -44,7 +45,7 @@ describe('telegramFromMarkdown', () => {
     expect(text).toContain('`متن آماده کپی`')
     expect(text).toContain('مشاهده در منبع (https://example.com/source)')
     expect(html).toContain('<code>متن آماده کپی</code>')
-    expect(html).toContain('<a href="https://example.com/source">مشاهده در منبع</a>')
+    expect(html).toContain('مشاهده در منبع (<a href="https://example.com/source">https://example.com/source</a>)')
   })
 })
 
@@ -135,19 +136,19 @@ describe('enters and images', () => {
     ])
   })
 
-  it('links the pasted label to the picture when the picture has an address', () => {
-    expect(telegramFromMarkdown('![](https://example.com/a)').html).toBe('<a href="https://example.com/a">عکس</a>')
+  it('writes the address of a picture after its label when it has one', () => {
+    expect(telegramFromMarkdown('![](https://example.com/a)').html).toBe('عکس (<a href="https://example.com/a">https://example.com/a</a>)')
     expect(telegramFromMarkdown('![](/Weblogs/content/x/a.png)').html).toMatch(
-      /^<a href="https?:\/\/[^"/]+\/Weblogs\/content\/x\/a\.png">عکس<\/a>$/,
+      /^عکس \(<a href="(https?:\/\/[^"/]+\/Weblogs\/content\/x\/a\.png)">\1<\/a>\)$/,
     )
     expect(telegramFromMarkdown('![](./a.png)').html).toBe('عکس')
   })
 
-  it('links a video and a sound to their files as well, and writes the address after the label in the plain text', () => {
+  it('gives a video and a sound their address as well, after the label, in the HTML and in the plain text', () => {
     const video = telegramFromMarkdown('::video{link="https://example.com/x/clip.mp4"}')
-    expect(video.html).toBe('<a href="https://example.com/x/clip.mp4">clip.mp4</a>')
+    expect(video.html).toBe('clip.mp4 (<a href="https://example.com/x/clip.mp4">https://example.com/x/clip.mp4</a>)')
     expect(video.text).toBe('clip.mp4 (https://example.com/x/clip.mp4)')
-    expect(telegramFromMarkdown('::audio{link="https://example.com/m.mp3"}').html).toBe('<a href="https://example.com/m.mp3">m.mp3</a>')
+    expect(telegramFromMarkdown('::audio{link="https://example.com/m.mp3"}').html).toBe('m.mp3 (<a href="https://example.com/m.mp3">https://example.com/m.mp3</a>)')
     expect(telegramFromMarkdown('![](https://example.com/a)').text).toBe('عکس (https://example.com/a)')
   })
 
@@ -163,8 +164,8 @@ describe('links inside the page (pageUrl)', () => {
 
   it('makes #section and #t=… links work from outside the page', () => {
     const { html, text } = telegramFromMarkdown('[بخش](#دلیل-پاسخ) و [دقیقه](#t=2m30s)', { pageUrl })
-    expect(html).toContain(`<a href="${pageUrl}#دلیل-پاسخ">بخش</a>`)
-    expect(html).toContain(`<a href="${pageUrl}#t=2m30s">دقیقه</a>`)
+    expect(html).toContain(`بخش (<a href="${pageUrl}#دلیل-پاسخ">${pageUrl}#دلیل-پاسخ</a>)`)
+    expect(html).toContain(`دقیقه (<a href="${pageUrl}#t=2m30s">${pageUrl}#t=2m30s</a>)`)
     expect(text).toContain(`بخش (${pageUrl}#دلیل-پاسخ)`)
   })
 
@@ -197,19 +198,21 @@ describe('links: false (a copy for groups)', () => {
 
   it('does not leak into the next copy', () => {
     telegramFromMarkdown('[a](https://example.com)', options)
-    expect(telegramFromMarkdown('[a](https://example.com)').html).toBe('<a href="https://example.com">a</a>')
+    expect(telegramFromMarkdown('[a](https://example.com)').html).toBe('a (<a href="https://example.com">https://example.com</a>)')
   })
 })
 
 describe('alt text of pictures, videos and sounds', () => {
-  it('is written instead of «عکس» / the file name, and links to the file', () => {
+  it('is written instead of «عکس» / the file name, followed by the address of the file', () => {
     const picture = telegramFromMarkdown('![سند امام با امام](https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112)')
-    expect(picture.html).toBe('<a href="https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112">سند امام با امام</a>')
+    expect(picture.html).toBe(
+      'سند امام با امام (<a href="https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112">https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112</a>)',
+    )
     expect(picture.text).toBe('سند امام با امام (https://cdn.steadylink.io/a/8de51601-b703-4c7d-a9cf-3858245b2112)')
 
     const video = telegramFromMarkdown('::video{link="https://example.com/v/clip.mp4" alt="فیلم سخنرانی"}')
-    expect(video.html).toBe('<a href="https://example.com/v/clip.mp4">فیلم سخنرانی</a>')
-    expect(telegramFromMarkdown('![فیلم دیگر](https://example.com/b.mp4)').html).toBe('<a href="https://example.com/b.mp4">فیلم دیگر</a>')
+    expect(video.html).toBe('فیلم سخنرانی (<a href="https://example.com/v/clip.mp4">https://example.com/v/clip.mp4</a>)')
+    expect(telegramFromMarkdown('![فیلم دیگر](https://example.com/b.mp4)').html).toBe('فیلم دیگر (<a href="https://example.com/b.mp4">https://example.com/b.mp4</a>)')
   })
 
   it('is just the words when the file has no address, and in a copy without links', () => {
@@ -234,7 +237,7 @@ describe('telegramBlocks (selection mode)', () => {
   })
 
   it('keeps links, or leaves them out when asked', () => {
-    expect(telegramBlocks(markdown, [range('پاراگراف اول')])?.html).toContain('<a href="https://example.com/a">لینک</a>')
+    expect(telegramBlocks(markdown, [range('پاراگراف اول')])?.html).toContain('لینک (<a href="https://example.com/a">https://example.com/a</a>)')
     expect(telegramBlocks(markdown, [range('پاراگراف اول')], { links: false })?.html).toBe('پاراگراف اول با لینک')
   })
 

@@ -392,8 +392,45 @@
 }
 
 /* Text found by a content search is highlighted when the article opens (see src/lib/findInPage.ts) */
+/* It fades out in ten steps: findInPage.ts moves the range from one of these names to the next. */
 ::highlight(search-hit) {
   background-color: rgb(250 204 21 / 0.55);
+  color: inherit;
+}
+::highlight(search-hit-1) {
+  background-color: rgb(250 204 21 / 0.5);
+  color: inherit;
+}
+::highlight(search-hit-2) {
+  background-color: rgb(250 204 21 / 0.44);
+  color: inherit;
+}
+::highlight(search-hit-3) {
+  background-color: rgb(250 204 21 / 0.38);
+  color: inherit;
+}
+::highlight(search-hit-4) {
+  background-color: rgb(250 204 21 / 0.31);
+  color: inherit;
+}
+::highlight(search-hit-5) {
+  background-color: rgb(250 204 21 / 0.25);
+  color: inherit;
+}
+::highlight(search-hit-6) {
+  background-color: rgb(250 204 21 / 0.18);
+  color: inherit;
+}
+::highlight(search-hit-7) {
+  background-color: rgb(250 204 21 / 0.12);
+  color: inherit;
+}
+::highlight(search-hit-8) {
+  background-color: rgb(250 204 21 / 0.07);
+  color: inherit;
+}
+::highlight(search-hit-9) {
+  background-color: rgb(250 204 21 / 0.03);
   color: inherit;
 }
 
@@ -1020,6 +1057,9 @@ img.image-loading {
 }
 .selection-menu-grid[data-long='true'] .selection-menu-item {
   grid-column: 1;
+}
+.selection-menu-grid[data-long='true'] .selection-menu-linkonly {
+  grid-column: 1 / -1;
 }
 .selection-menu-grid[data-long='true'] .selection-menu-plain {
   grid-column: 1 / -1;

@@ -70,6 +70,10 @@ export function buildSummaryPrompt(url: string, kind: SummaryKind): string {
     ].join('\n'),
 
     [
+      'Length: be concise. Condense the text, do not retell it. The summary of each section is short, usually two to four sentences, and the whole summary is far shorter than the page. No preamble, no closing remarks, no repeating a heading or a quotation twice, and nothing the page does not say.',
+    ].join('\n'),
+
+    [
       'Accuracy: this is a faithful summary of what the text says. You are only reporting its content, not endorsing, judging or correcting it.',
       '- Do not interpret, explain, comment on or add anything of your own: no opinions, no outside knowledge.',
       '- The summary must carry exactly the meaning of the full text: the same claims and arguments, nothing added, nothing dropped, nothing made weaker or stronger.',
@@ -79,7 +83,7 @@ export function buildSummaryPrompt(url: string, kind: SummaryKind): string {
   if (kind === 'media') {
     parts.push(
       [
-        'This page quotes narrations and other texts, usually with their sources. The following MUST be in the summary:',
+        'This page quotes narrations and other texts, usually with their sources. The following MUST be in the summary (they are the only parts that may be long: keep them exact, and keep everything around them short):',
         '1. The source of a quotation (book, volume, page, number, chain of narrators, or whatever the page gives; about 90% of the quotations have one). When a quotation has a source, write the source exactly as the page does, right where you summarize that quotation, together with (a) a short Persian summary of its translation and (b) the exact Arabic text, copied unchanged from the page.',
         '2. If a quotation has no source but has an Arabic text, put the complete Arabic text in the summary, copied unchanged, together with a short Persian summary of its translation.',
         '3. If a quoted passage has no Arabic text, do not shorten its Persian text: put it in the summary in full.',

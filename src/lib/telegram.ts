@@ -490,14 +490,22 @@ function mediaLabel(item: { media: MediaKind; name: string; alt?: string; number
   return item.number ? `${item.number}. ${item.name}` : item.name
 }
 
+/**
+ * An address in the HTML half. Telegram does not turn a link of the clipboard's HTML into linked words (it drops the
+ * `<a href>` and keeps only the words), so the address is written out as text and Telegram makes it blue and clickable
+ * itself; for other apps the written address is still a real link.
+ */
+const addressLink = (href: string): string => `<a href="${escapeAttribute(href)}">${escapeHtml(href)}</a>`
+
 function inlineHtml(item: Inline): string {
   if (typeof item === 'string') return escapeHtml(context.links ? item : withoutAddresses(item)).replace(/\n/g, '<br>')
   if (item.kind === 'media') {
     const label = escapeHtml(mediaLabel(item))
-    return item.href && context.links ? `<a href="${escapeAttribute(item.href)}">${label}</a>` : label
+    return item.href && context.links ? `${label} (${addressLink(item.href)})` : label
   }
   const inner = item.children.map(inlineHtml).join('')
-  if (item.kind === 'a') return context.links ? `<a href="${escapeAttribute(item.href)}">${inner}</a>` : inner
+  if (item.kind === 'a')
+    return !context.links ? inner : inner.trim() === escapeHtml(item.href) ? addressLink(item.href) : `${inner} (${addressLink(item.href)})`
   if (item.kind === 'spoiler') return `<tg-spoiler>${inner}</tg-spoiler>`
   return `<${item.kind}>${inner}</${item.kind}>`
 }

@@ -41,6 +41,12 @@ describe('buildSummaryPrompt', () => {
     expect(prompt).not.toMatch(/[\u0600-\u06FF]/)
   })
 
+  it('asks for a short summary, and says only the required sources and Arabic may be long', () => {
+    expect(prompt).toMatch(/Length: be concise/)
+    expect(prompt).toMatch(/only parts that may be long/)
+    expect(buildSummaryPrompt(url, 'books')).toMatch(/Length: be concise/)
+  })
+
   it('lets a long answer continue in a second reply', () => {
     expect(prompt).toMatch(/too long for one reply/)
   })
@@ -58,7 +64,7 @@ describe('buildSummaryPrompt', () => {
   })
 
   it('stays short enough to travel in an address', () => {
-    expect(prompt.length).toBeLessThan(3500)
+    expect(prompt.length).toBeLessThan(4200)
   })
 })
 

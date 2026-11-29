@@ -158,18 +158,50 @@ export function revealRange(range: Range): boolean {
 
 type HighlightRegistry = { set(name: string, value: unknown): void; delete(name: string): void }
 
-/** Marks the range (CSS Custom Highlight API; falls back to a normal text selection). Returns a cleanup. */
-export function highlightRange(range: Range): () => void {
+/**
+ * The highlight fades out in this many steps over `FADE_MS`. A `::highlight()` colour cannot be animated by CSS, so the
+ * range is moved from one highlight name to the next, each with a fainter colour (`search-hit`, `search-hit-1` …, see
+ * src/index.css).
+ */
+const FADE_STEPS = 10
+const FADE_MS = 1800
+const hitName = (step: number) => (step === 0 ? HIGHLIGHT_NAME : `${HIGHLIGHT_NAME}-${step}`)
+
+/**
+ * Marks the range (CSS Custom Highlight API; falls back to a normal text selection). With `holdMs` the mark stays that
+ * long, then fades away smoothly; without it, it stays until the returned cleanup is called.
+ */
+export function highlightRange(range: Range, holdMs?: number): () => void {
   const registry = (CSS as unknown as { highlights?: HighlightRegistry }).highlights
   const HighlightClass = (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
   if (registry && HighlightClass) {
-    registry.set(HIGHLIGHT_NAME, new HighlightClass(range))
-    return () => registry.delete(HIGHLIGHT_NAME)
+    const highlight = new HighlightClass(range)
+    let step = 0
+    let timer = 0
+    registry.set(hitName(0), highlight)
+    if (holdMs !== undefined) {
+      const fade = () => {
+        registry.delete(hitName(step))
+        step += 1
+        if (step >= FADE_STEPS) return
+        registry.set(hitName(step), highlight)
+        timer = window.setTimeout(fade, FADE_MS / FADE_STEPS)
+      }
+      timer = window.setTimeout(fade, holdMs)
+    }
+    return () => {
+      window.clearTimeout(timer)
+      for (let index = 0; index < FADE_STEPS; index += 1) registry.delete(hitName(index))
+    }
   }
   const selection = window.getSelection()
   selection?.removeAllRanges()
   selection?.addRange(range)
-  return () => selection?.removeAllRanges()
+  const timer = holdMs === undefined ? 0 : window.setTimeout(() => selection?.removeAllRanges(), holdMs)
+  return () => {
+    window.clearTimeout(timer)
+    selection?.removeAllRanges()
+  }
 }
 
 function scrollToRange(range: Range, behavior: ScrollBehavior): void {
@@ -202,9 +234,8 @@ export function useFindInPage(term: string | null, ready: boolean, occurrence = 
       const opened = revealRange(range)
       timers.push(window.setTimeout(() => {
         if (cancelled) return
-        clearHighlight = highlightRange(range)
-        // The coloured background is only a pointer: it goes away by itself.
-        timers.push(window.setTimeout(() => clearHighlight?.(), HIGHLIGHT_DURATION_MS))
+        // The coloured background is only a pointer: it stays a few seconds, then fades away by itself.
+        clearHighlight = highlightRange(range, HIGHLIGHT_DURATION_MS)
         scrollToRange(range, 'smooth')
         // Images above the text can still be loading and push it down: correct once more.
         timers.push(window.setTimeout(() => !cancelled && scrollToRange(range, 'auto'), 700))

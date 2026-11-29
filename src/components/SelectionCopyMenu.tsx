@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Code, Copy, Send } from 'lucide-react'
+import { Code, Copy, Link2, Send } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { copyToClipboard } from '../lib/clipboard'
 import { describeRange } from '../lib/findInPage'
 import { isLongSelection, linkLabel, markdownLink, telegramLinkPayload, textLinkUrl } from '../lib/textLink'
 
-type Action = 'telegram' | 'markdown' | 'plain'
+type Action = 'telegram' | 'markdown' | 'plain' | 'link'
 
 interface MenuState {
   /** The selected text, as the browser gave it. */
@@ -27,8 +27,11 @@ const squash = (value: string) => value.replace(/\s+/g, ' ').trim()
 /**
  * A small box under the text the reader selects (mouse or touch) inside the article:
  *  1. copy the plain text;
- *  2. copy for Telegram as a link: the text becomes a link to this very place in this page;
- *  3. copy the same link as Markdown: `[text](link)`.
+ *  2. copy for Telegram: the text, and under it the address of this very place in this page (Telegram does not turn
+ *     a link of the clipboard into linked words; it makes the written address blue and clickable);
+ *  3. copy the same link as Markdown: `[text](link)`;
+ *  4. copy only the address, to make linked words by hand in Telegram (select the words, Ctrl+K, paste).
+ *
  * A long selection is shown shortened with "..." in the link text; the switch next to options 2 and 3 (shown only
  * for a long selection) puts the whole text in the link instead. The link itself always leads to the whole passage.
  */
@@ -130,7 +133,12 @@ export function SelectionCopyMenu({ bodyRef, articleUrl }: { bodyRef: RefObject<
         const label = linkLabel(selected, fullText)
         if (action === 'telegram') {
           await copyToClipboard(telegramLinkPayload(label, url))
-          toast.success('متن به‌صورت لینک (برای تلگرام) کپی شد.')
+          toast.success('متن و زیر آن لینکِ همین جای صفحه کپی شد.')
+        } else if (action === 'link') {
+          await copyToClipboard({ html: '', text: url })
+          toast.success('لینک کپی شد. در تلگرام: متن را انتخاب کنید، Ctrl+K (یا Formatting ← Create link) را بزنید و لینک را بچسبانید.', {
+            autoClose: 9000,
+          })
         } else {
           await copyToClipboard({ html: '', text: markdownLink(label, url) })
           toast.success('لینک مارک‌داون کپی شد.')
@@ -168,11 +176,15 @@ export function SelectionCopyMenu({ bodyRef, articleUrl }: { bodyRef: RefObject<
         </button>
         <button type="button" className="selection-menu-item" style={{ gridRow: 2 }} onClick={() => void run('telegram')}>
           <Send aria-hidden="true" className="size-4" />
-          کپی برای تلگرام (لینک)
+          کپی برای تلگرام (متن + لینک)
         </button>
         <button type="button" className="selection-menu-item" style={{ gridRow: 3 }} onClick={() => void run('markdown')}>
           <Code aria-hidden="true" className="size-4" />
           کپی کد مارک‌داون
+        </button>
+        <button type="button" className="selection-menu-item selection-menu-linkonly" style={{ gridRow: 4 }} onClick={() => void run('link')}>
+          <Link2 aria-hidden="true" className="size-4" />
+          کپی فقط لینک
         </button>
         {long && (
           <button

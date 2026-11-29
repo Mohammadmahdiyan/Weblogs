@@ -25,20 +25,23 @@ describe('linkLabel', () => {
 
 describe('textLinkUrl', () => {
   it('opens the article at the text: ?find=, with &e= for a long passage and &n= from the second occurrence', () => {
-    expect(textLinkUrl(article, { find: 'سلام', occurrence: 0 })).toBe(`${article}?find=${encodeURIComponent('سلام')}`)
+    expect(textLinkUrl(article, { find: 'سلام', occurrence: 0 })).toBe(`${article}?find=سلام`)
     const url = textLinkUrl(`${article}?find=old#heading`, { find: 'آغاز', end: 'پایان', occurrence: 2 })
-    expect(url).toBe(`${article}?find=${encodeURIComponent('آغاز')}&e=${encodeURIComponent('پایان')}&n=3`)
+    expect(url).toBe(`${article}?find=آغاز&e=پایان&n=3`)
   })
 
-  it('escapes parentheses so a Markdown link cannot end early', () => {
-    expect(textLinkUrl(article, { find: 'a (b)', occurrence: 0 })).not.toMatch(/[()]/)
+  it('keeps words readable, and %-encodes spaces, punctuation and parentheses', () => {
+    const url = textLinkUrl(article, { find: 'a (b) و، c&d#e', occurrence: 0 })
+    expect(url).toBe(`${article}?find=a%20%28b%29%20و%D8%8C%20c%26d%23e`)
+    expect(url).not.toMatch(/[() #]/)
+    expect(new URL(url).searchParams.get('find')).toBe('a (b) و، c&d#e')
   })
 })
 
 describe('copy formats', () => {
-  it('Telegram: a link in the HTML half, the text and the address in the plain half', () => {
+  it('Telegram: the text, then the address on its own line (Telegram does not make linked words of a pasted link)', () => {
     const payload = telegramLinkPayload('x<y', `${article}?find=a&n=2`)
-    expect(payload.html).toBe(`<a href="${article}?find=a&amp;n=2">x&lt;y</a>`)
+    expect(payload.html).toBe(`x&lt;y<br><a href="${article}?find=a&amp;n=2">${article}?find=a&amp;n=2</a>`)
     expect(payload.text).toBe(`x<y\n${article}?find=a&n=2`)
   })
 

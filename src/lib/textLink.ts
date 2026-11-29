@@ -36,14 +36,30 @@ export function linkLabel(selected: string, fullText: boolean): string {
   return `${kept.replace(/[\s,.،؛:؟!]+$/u, '')}${ELLIPSIS}`
 }
 
+/** Letters, digits and marks of any script stay as they are in the address (it reads as Persian); the rest is %-encoded. */
+const READABLE = /[\p{L}\p{N}\p{M}._~-]/u
+
+/**
+ * A value for the query string that keeps Persian words readable: `?find=سلام` instead of `?find=%D8%B3…`, which is
+ * three times as long and unreadable once pasted into a chat. Everything that is not a letter, digit or mark
+ * (space, `&`, `#`, `(`, `)`, punctuation, ZWNJ …) is %-encoded, so the address cannot be cut short by an autolinker or
+ * end a Markdown link early.
+ */
+function queryValue(value: string): string {
+  return Array.from(value, (character) =>
+    READABLE.test(character)
+      ? character
+      : encodeURIComponent(character).replace(/[!'()*]/g, (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`),
+  ).join('')
+}
+
 /** `articleUrl` is the article's address without query or hash; the result opens it at the selected text. */
 export function textLinkUrl(articleUrl: string, anchor: TextAnchor): string {
   const base = articleUrl.split(/[?#]/, 1)[0]
-  const parts = [`${FIND_PARAM}=${encodeURIComponent(anchor.find)}`]
-  if (anchor.end) parts.push(`${FIND_END_PARAM}=${encodeURIComponent(anchor.end)}`)
+  const parts = [`${FIND_PARAM}=${queryValue(anchor.find)}`]
+  if (anchor.end) parts.push(`${FIND_END_PARAM}=${queryValue(anchor.end)}`)
   if (anchor.occurrence > 0) parts.push(`${FIND_INDEX_PARAM}=${Math.floor(anchor.occurrence) + 1}`)
-  // `(` and `)` would end a Markdown link early.
-  return `${base}?${parts.join('&')}`.replace(/\(/g, '%28').replace(/\)/g, '%29')
+  return `${base}?${parts.join('&')}`
 }
 
 const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -54,11 +70,17 @@ export interface LinkPayload {
 }
 
 /**
- * For Telegram: the text as a link. Telegram Desktop turns the HTML half into blue linked text. Telegram on a phone
- * only takes the plain half, which has no way to hide an address behind words, so there the link follows the text.
+ * For Telegram: the text, and under it the address of that place of the page. Telegram does NOT turn a link of the
+ * clipboard's HTML into linked words (neither on the desktop nor on a phone; a link behind words can only be made
+ * by hand: select the words, Ctrl+K / Formatting → Create link), so the address is written out as text, which
+ * Telegram makes blue and clickable by itself. The HTML half is the same two lines (with the address as a link for
+ * other apps).
  */
 export function telegramLinkPayload(label: string, url: string): LinkPayload {
-  return { html: `<a href="${escapeHtml(url).replace(/"/g, '&quot;')}">${escapeHtml(label)}</a>`, text: `${label}\n${url}` }
+  return {
+    html: `${escapeHtml(label)}<br><a href="${escapeHtml(url).replace(/"/g, '&quot;')}">${escapeHtml(url)}</a>`,
+    text: `${label}\n${url}`,
+  }
 }
 
 /** For code: the same link as Markdown, `[text](link)`. */
