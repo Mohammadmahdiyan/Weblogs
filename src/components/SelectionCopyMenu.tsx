@@ -5,8 +5,9 @@ import { toast } from 'react-toastify'
 import { copyToClipboard } from '../lib/clipboard'
 import { describeRange } from '../lib/findInPage'
 import { isLongSelection, linkLabel, markdownLink, telegramLinkPayload, textLinkUrl } from '../lib/textLink'
+import { LINK_STEP_TOAST_ID, LinkStepToast } from './LinkStepToast'
 
-type Action = 'telegram' | 'markdown' | 'plain' | 'link'
+type Action = 'telegramLink' | 'telegram' | 'markdown' | 'plain'
 
 interface MenuState {
   /** The selected text, as the browser gave it. */
@@ -27,10 +28,12 @@ const squash = (value: string) => value.replace(/\s+/g, ' ').trim()
 /**
  * A small box under the text the reader selects (mouse or touch) inside the article:
  *  1. copy the plain text;
- *  2. copy for Telegram: the text, and under it the address of this very place in this page (Telegram does not turn
- *     a link of the clipboard into linked words; it makes the written address blue and clickable);
- *  3. copy the same link as Markdown: `[text](link)`;
- *  4. copy only the address, to make linked words by hand in Telegram (select the words, Ctrl+K, paste).
+ *  2. copy for Telegram as linked words, in two steps (no website can put linked words on the clipboard for Telegram,
+ *     it drops the link of the clipboard's HTML): the words are copied now, and a notice offers the address as the
+ *     second copy, which Telegram Desktop suggests by itself in its «Create link» box (select the words, Ctrl+K, Enter);
+ *  3. copy for Telegram in one step: the text, and under it the address of this very place (Telegram makes the written
+ *     address blue and clickable);
+ *  4. copy the same link as Markdown: `[text](link)`.
  *
  * A long selection is shown shortened with "..." in the link text; the switch next to options 2 and 3 (shown only
  * for a long selection) puts the whole text in the link instead. The link itself always leads to the whole passage.
@@ -134,11 +137,11 @@ export function SelectionCopyMenu({ bodyRef, articleUrl }: { bodyRef: RefObject<
         if (action === 'telegram') {
           await copyToClipboard(telegramLinkPayload(label, url))
           toast.success('متن و زیر آن لینکِ همین جای صفحه کپی شد.')
-        } else if (action === 'link') {
-          await copyToClipboard({ html: '', text: url })
-          toast.success('لینک کپی شد. در تلگرام: متن را انتخاب کنید، Ctrl+K (یا Formatting ← Create link) را بزنید و لینک را بچسبانید.', {
-            autoClose: 9000,
-          })
+        } else if (action === 'telegramLink') {
+          await copyToClipboard({ html: '', text: label })
+          const notice = <LinkStepToast key={url} url={url} />
+          if (toast.isActive(LINK_STEP_TOAST_ID)) toast.update(LINK_STEP_TOAST_ID, { render: notice })
+          else toast.info(notice, { toastId: LINK_STEP_TOAST_ID, autoClose: false, closeOnClick: false, draggable: false })
         } else {
           await copyToClipboard({ html: '', text: markdownLink(label, url) })
           toast.success('لینک مارک‌داون کپی شد.')
@@ -174,17 +177,17 @@ export function SelectionCopyMenu({ bodyRef, articleUrl }: { bodyRef: RefObject<
           <Copy aria-hidden="true" className="size-4" />
           کپی متن عادی
         </button>
-        <button type="button" className="selection-menu-item" style={{ gridRow: 2 }} onClick={() => void run('telegram')}>
-          <Send aria-hidden="true" className="size-4" />
-          کپی برای تلگرام (متن + لینک)
+        <button type="button" className="selection-menu-item" style={{ gridRow: 2 }} onClick={() => void run('telegramLink')}>
+          <Link2 aria-hidden="true" className="size-4" />
+          کپی برای تلگرام (متن لینک‌دار، ۲ مرحله)
         </button>
-        <button type="button" className="selection-menu-item" style={{ gridRow: 3 }} onClick={() => void run('markdown')}>
+        <button type="button" className="selection-menu-item" style={{ gridRow: 3 }} onClick={() => void run('telegram')}>
+          <Send aria-hidden="true" className="size-4" />
+          کپی برای تلگرام (متن + آدرس زیرش)
+        </button>
+        <button type="button" className="selection-menu-item" style={{ gridRow: 4 }} onClick={() => void run('markdown')}>
           <Code aria-hidden="true" className="size-4" />
           کپی کد مارک‌داون
-        </button>
-        <button type="button" className="selection-menu-item selection-menu-linkonly" style={{ gridRow: 4 }} onClick={() => void run('link')}>
-          <Link2 aria-hidden="true" className="size-4" />
-          کپی فقط لینک
         </button>
         {long && (
           <button

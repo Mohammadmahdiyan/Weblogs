@@ -1168,9 +1168,6 @@ img.image-loading {
 .selection-menu-grid[data-long='true'] .selection-menu-item {
   grid-column: 1;
 }
-.selection-menu-grid[data-long='true'] .selection-menu-linkonly {
-  grid-column: 1 / -1;
-}
 .selection-menu-grid[data-long='true'] .selection-menu-plain {
   grid-column: 1 / -1;
   grid-row: 1;
@@ -1199,7 +1196,7 @@ img.image-loading {
 }
 .selection-menu-switch {
   grid-column: 2;
-  grid-row: 2 / 4;
+  grid-row: 2 / 5;
   flex-direction: column;
   justify-content: center;
   gap: 0.4rem;
