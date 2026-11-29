@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { transformChatMessages } from '../src/lib/chat.ts'
+import { normalizeChat, transformChatMessages } from '../src/lib/chat.ts'
 
 interface Node {
   type: string
@@ -107,5 +107,117 @@ describe('media inside a bubble', () => {
     expect(blocks[3]).toMatchObject({ name: 'audio', attributes: { link: 'b.mp3' } })
     expect(plain(blocks[4])).toBe('تمام')
     expect(plain(kids[1])).toBe('بیرون')
+  })
+})
+
+describe('normalizeChat: the ::chat element', () => {
+  it('turns a ::chat block of a(…)b(…)(…) messages into one container with a message each; a bare (…) continues the same side', () => {
+    expect(normalizeChat('متن\n::chat\na(سلام)b(چطوری)a(خوبی تو چطوری)(چخبر)\n::\nبعد')).toBe(
+      [
+        'متن',
+        ':::chat',
+        ':::msg{side="a"}',
+        'سلام',
+        ':::',
+        ':::msg{side="b"}',
+        'چطوری',
+        ':::',
+        ':::msg{side="a"}',
+        'خوبی تو چطوری',
+        ':::',
+        ':::msg{side="a"}',
+        'چخبر',
+        ':::',
+        ':::',
+        'بعد',
+      ].join('\n'),
+    )
+  })
+
+  it('keeps the names of the sides, and lets a message run over several lines with a list, a quote and a picture', () => {
+    const out = normalizeChat('::chat{a="علی" b="رضا"}\na(\n    یک (ص) پیام\n\n    > نقل\n    > ترجمه\n\n    ![سند](https://x/y.png)\n)\nb(- الف\n- ب)\n::')
+    expect(out.split('\n')).toEqual([
+      ':::chat{a="علی" b="رضا"}',
+      ':::msg{side="a"}',
+      'یک (ص) پیام',
+      '',
+      '> نقل',
+      '> ترجمه',
+      '',
+      '![سند](https://x/y.png)',
+      ':::',
+      ':::msg{side="b"}',
+      '- الف',
+      '- ب',
+      ':::',
+      ':::',
+    ])
+  })
+
+  it('does not count parentheses in code, in a media directive or in a list number', () => {
+    const out = normalizeChat('::chat\na(پیام `)` و ::video{link="a (1).mp4"} و ۱) الف)\n::')
+    expect(out).toContain('پیام `)` و ::video{link="a (1).mp4"} و ۱) الف')
+  })
+
+  it('leaves a block untouched when it is not made only of messages, or is never closed', () => {
+    expect(normalizeChat('::chat\nمتن سرگردان a(x)\n::')).toBe('::chat\nمتن سرگردان a(x)\n::')
+    expect(normalizeChat('::chat\na(بدون بسته\n::')).toBe('::chat\na(بدون بسته\n::')
+    expect(normalizeChat('::chat\na(x)')).toBe('::chat\na(x)')
+  })
+
+  it('does not expand a ::chat inside a code fence', () => {
+    const code = '```\n::chat\na(x)\n::\n```'
+    expect(normalizeChat(code)).toBe(code)
+  })
+})
+
+describe('normalizeChat: indented messages of an accordion item', () => {
+  it('moves the lines back to the margin, so a quote or a picture after a blank line is not a code block', () => {
+    const source = ':::item{title="t"}\nج4: (\n    همینه\n\n    > نقل\n\n    ![](a.png)\n)\nج5: (تک‌خطی)\n:::'
+    expect(normalizeChat(source).split('\n')).toEqual([
+      ':::item{title="t"}',
+      'ج4: (',
+      'همینه',
+      '',
+      '> نقل',
+      '',
+      '![](a.png)',
+      ')',
+      'ج5: (تک‌خطی)',
+      ':::',
+    ])
+  })
+
+  it('keeps the relative indentation of a nested list, and leaves other text alone', () => {
+    const source = ':::item{title="t"}\nس1: (\n    - الف\n      - ب\n)\n:::'
+    expect(normalizeChat(source)).toContain('- الف\n  - ب')
+    expect(normalizeChat('ج: (\n    کد\n)')).toBe('ج: (\n    کد\n)')
+  })
+})
+
+describe('transformChatMessages: the ::chat element', () => {
+  const message = (side: string, text: string): Node => ({
+    type: 'containerDirective',
+    name: 'msg',
+    attributes: { side },
+    children: [p(t(text))],
+  } as Node)
+  const chat = (attributes: Record<string, string>, ...children: Node[]): Node => ({ type: 'containerDirective', name: 'chat', attributes, children } as Node)
+
+  it('makes a thread whose bubbles know their place in a run of one side', () => {
+    const node = chat({}, message('a', 'یک'), message('a', 'دو'), message('b', 'سه'), message('a', 'چهار'))
+    const kids = run(node)
+    expect(node.type).toBe('chatThread')
+    const groups = kids.map((kid) => kid.data?.hProperties?.chatGroup)
+    expect(groups).toEqual(['first', 'last', 'single', 'single'])
+    expect(kids.map((kid) => kid.data?.hProperties?.chatRole)).toEqual(['question', 'question', 'answer', 'question'])
+  })
+
+  it('gives an avatar and a name only when the sides were named', () => {
+    const named = run(chat({ a: 'علی' }, message('a', 'سلام'), message('b', 'سلام')))
+    expect(named[0].data?.hProperties).toMatchObject({ chatLabel: 'علی', chatAvatar: 'letter', chatInitial: 'ع' })
+    expect(named[1].data?.hProperties).toMatchObject({ chatLabel: '', chatAvatar: 'none' })
+    const plainChat = run(chat({}, message('a', 'سلام')))
+    expect(plainChat[0].data?.hProperties?.chatAvatar).toBe('none')
   })
 })

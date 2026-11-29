@@ -1,3 +1,5 @@
+import { normalizeChat } from './chat.ts'
+
 /**
  * Container directives (`:::accordion`, `:::item`, `:::modal` …) only nest when the OUTER one has more
  * colons than the inner one. Writing a modal inside an accordion item with the same number of colons
@@ -92,5 +94,5 @@ export function normalizeDirectiveAttributes(markdown: string): string {
 
 /** Everything that has to be fixed in the Markdown source before it is parsed: container fences and attribute commas. */
 export function normalizeDirectiveFences(markdown: string): string {
-  return normalizeDirectiveAttributes(fixDirectiveFences(markdown))
+  return normalizeDirectiveAttributes(fixDirectiveFences(normalizeChat(markdown)))
 }

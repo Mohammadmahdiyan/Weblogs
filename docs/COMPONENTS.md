@@ -310,6 +310,37 @@ Inside an accordion item, lines that look like this become chat bubbles:
 - Questions sit on the reading-start side, answers on the other side; the bubbles pop in one by one when the item opens.
 - Code: `src/lib/chat.ts` (parsing), `src/components/mdx/ChatBlocks.tsx` and the `.md-chat*` rules in `src/index.css` (look).
 
+## The `::chat` element (a conversation anywhere)
+
+Outside accordions too, a Telegram-style conversation:
+
+```md
+::chat
+a(سلام)b(چطوری)a(خوبی تو چطوری)(چخبر)
+::
+
+::chat{a="علی" b="رضا"}
+a(
+    A long message, indented or not.
+    A single Enter is a line break.
+
+    > a quote
+    > its translation
+
+    - a list
+
+    ![caption](https://example.com/a.png)
+)
+b(::video{link="./clip.mp4" cover="./cover.jpg"})
+::
+```
+
+- `a(…)` is one side (the reading-start side), `b(…)` the other; a bare `(…)` is one more bubble from the same side as the message before it. Messages may be on one line or on several.
+- `{a="…" b="…"}` names the sides: the first bubble of a run then shows the name and the last one an avatar with the first letter of the name (a group chat); without names it is a private chat.
+- A message can hold pictures, videos, sound, lists, quotes, bold, links and nested parentheses. The lines may be indented: the indentation is removed before parsing (an indented line after a blank line would otherwise be an indented code block, which is why quotes inside long messages used to turn into code boxes; the same fix applies to `س1: (…)` messages inside accordion items).
+- The text between the two `::` lines must consist only of messages, and parentheses must balance; otherwise the block is left as written.
+- Code: `normalizeChat` (source rewriting into `:::chat` / `:::msg{side}` containers) and `transformChatMessages` in `src/lib/chat.ts`; look in `src/components/mdx/ChatBlocks.tsx` and `.md-chat*` in `src/index.css`.
+
 ## Modal (or any container) inside an accordion
 
 Nested `:::` containers only work when the outer one has more colons than the inner one. You no longer have to count: the colons are fixed automatically (`src/lib/directives.ts`), so this works:

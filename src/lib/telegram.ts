@@ -447,6 +447,14 @@ function blocksOf(node: MdNode): Block[] {
     case 'chatThread':
     case 'root':
       return (node.children ?? []).flatMap(blocksOf)
+    case 'chatMessage': {
+      // A bubble: its text, led by the sender («سوال ۱:», or the name given to the side).
+      const inner = (node.children ?? []).flatMap(blocksOf)
+      const label = String((node.data as { hProperties?: { chatLabel?: string } } | undefined)?.hProperties?.chatLabel ?? '').trim()
+      const first = inner[0]
+      if (label && first?.kind === 'text') return [{ ...first, content: [bold(label), ': ', ...first.content] }, ...inner.slice(1)]
+      return inner
+    }
     default:
       return []
   }

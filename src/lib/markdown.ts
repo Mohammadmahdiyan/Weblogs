@@ -28,12 +28,16 @@ type MarkdownComponents = NonNullable<RehypeReactOptions['components']> & {
     file?: string
     label?: string
   }>
-  'mdx-chat'?: import('react').ComponentType<{ children?: import('react').ReactNode }>
+  'mdx-chat'?: import('react').ComponentType<{ children?: import('react').ReactNode; chatKind?: string }>
   'mdx-chatmsg'?: import('react').ComponentType<{
     children?: import('react').ReactNode
     chatRole?: string
     chatLabel?: string
     chatIndex?: string
+    chatGroup?: string
+    chatAvatar?: string
+    chatInitial?: string
+    chatName?: string
   }>
   'mdx-mini'?: import('react').ComponentType<{
     children?: import('react').ReactNode
