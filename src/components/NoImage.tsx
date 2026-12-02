@@ -42,7 +42,7 @@ const RAYS = Array.from({ length: 12 }, (_, index) => {
  * one to three crows, or a cloud with a crow: src/lib/skyEvents.ts). The movement is CSS (src/index.css, `.no-image …`);
  * with "reduce motion" switched on nothing moves.
  */
-export function NoImage({ className = '' }: { className?: string }) {
+export function NoImage({ className = '', loading = false }: { className?: string; loading?: boolean }) {
   const uid = useId().replace(/:/g, '')
   const id = (name: string) => `${uid}-${name}`
 
@@ -66,7 +66,12 @@ export function NoImage({ className = '' }: { className?: string }) {
   }
 
   return (
-    <div role="img" aria-label="تصویر پیش‌فرض مقاله" className={`no-image aspect-video w-full overflow-hidden ${className}`}>
+    <div
+      role="img"
+      aria-label={loading ? 'در حال بارگذاری تصویر' : 'تصویر پیش‌فرض مقاله'}
+      aria-busy={loading || undefined}
+      className={`no-image aspect-video w-full overflow-hidden ${loading ? 'no-image-loading' : ''} ${className}`}
+    >
       <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="block size-full">
         <defs>
           <linearGradient id={id('sky')} x1="0" y1="0" x2="1" y2="1">
@@ -187,6 +192,7 @@ export function NoImage({ className = '' }: { className?: string }) {
           </g>
         </g>
       </svg>
+      {loading && <span aria-hidden="true" className="no-image-spinner" />}
     </div>
   )
 }

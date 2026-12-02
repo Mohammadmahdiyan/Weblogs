@@ -184,6 +184,7 @@
 }
 .spoiler-cover {
   position: relative;
+  /* A plain inline box that wraps like the text around it (a <button> is an inline-block with its own font size). */
   display: inline;
   max-width: 100%;
   padding: 0 0.28em;
@@ -193,6 +194,15 @@
   color: var(--text);
   cursor: pointer;
   vertical-align: baseline;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.spoiler-cover:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
 }
 .spoiler-hidden-text {
   display: inline;
@@ -208,7 +218,13 @@
   filter: blur(0.38em);
   opacity: 0.72;
 }
+/* The revealed text keeps the very same padding as the cover, so nothing around it moves when it is revealed. */
 .spoiler-revealed {
+  display: inline;
+  padding: 0 0.28em;
+  border-radius: 0.3em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   animation: spoiler-reveal 300ms ease-out both;
 }
 .spoiler-animation-phrase {
@@ -237,10 +253,12 @@
   from {
     opacity: 0.35;
     filter: blur(0.25em);
+    background-color: var(--surface-strong);
   }
   to {
     opacity: 1;
     filter: blur(0);
+    background-color: transparent;
   }
 }
 @keyframes spoiler-phrase-float {
@@ -383,10 +401,13 @@
 .md-mini[data-placement='bottom'] {
   vertical-align: sub;
 }
+/* The sticker sits in the line of text. `margin-block: 0` matters: Tailwind's prose gives every <img> a 2em margin above
+   and below, which pushed a sticker far above the line and made the line taller. */
 .md-emoji {
   display: inline-block;
   width: auto;
   height: 1.4em;
+  margin-block: 0;
   margin-inline: 0.06em;
   vertical-align: -0.3em;
 }
@@ -1033,110 +1054,59 @@ body {
   }
 }
 
-/* ───────────── an image that is still loading (ImageWithFallback.tsx): a pale box with a picture mark and a shimmer */
-img.image-loading {
-  background-color: var(--surface-alt);
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='rgb%28140%2C146%2C156%29' stroke-opacity='.85' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2.5'/%3E%3Ccircle cx='9' cy='10' r='1.6'/%3E%3Cpath d='m21 16-5-5-8 8'/%3E%3C/svg%3E"),
-    linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--surface-strong) 75%, transparent) 50%, transparent 70%);
-  background-repeat: no-repeat, no-repeat;
-  background-position:
-    center,
-    200% 0;
-  background-size:
-    min(2.5rem, 45%),
-    200% 100%;
-  animation: image-shimmer 1.4s ease-in-out infinite;
+/* ───────────── an image that is still loading (ImageWithFallback.tsx): the same picture as for an article without an
+   image, but with a sweep of light over it, a little paler, and a small spinner, so it is clear a picture exists and is coming */
+.no-image {
+  position: relative;
 }
-@keyframes image-shimmer {
+.no-image-loading svg {
+  filter: saturate(0.7) brightness(1.03);
+}
+.dark .no-image-loading svg {
+  filter: saturate(0.7) brightness(0.92);
+}
+.no-image-loading::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 0.42) 50%, transparent 62%);
+  background-size: 260% 100%;
+  background-position: 130% 0;
+  animation: no-image-sweep 1.8s ease-in-out infinite;
+}
+.dark .no-image-loading::after {
+  background-image: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 0.16) 50%, transparent 62%);
+}
+.no-image-spinner {
+  position: absolute;
+  inset-block-end: 0.6rem;
+  inset-inline-end: 0.6rem;
+  width: min(1.3rem, 22%);
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, var(--text) 18%, transparent);
+  border-top-color: var(--brand);
+  border-radius: 9999px;
+  animation: no-image-spin 0.9s linear infinite;
+}
+@keyframes no-image-sweep {
   from {
-    background-position:
-      center,
-      200% 0;
+    background-position: 130% 0;
   }
   to {
-    background-position:
-      center,
-      -100% 0;
+    background-position: -30% 0;
+  }
+}
+@keyframes no-image-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  img.image-loading {
+  .no-image-loading::after,
+  .no-image-spinner {
     animation: none;
   }
-}
-
-/* ───────────── selection mode (BlockSelection.tsx): tick blocks of the article, like choosing messages in Telegram */
-.block-check {
-  display: none;
-}
-.article-body[data-select-mode] {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-.article-body[data-select-mode] > [data-block] {
-  position: relative;
-  padding-block: 0.2rem;
-  padding-inline-start: 2.8rem;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-.article-body[data-select-mode] > [data-block]:hover {
-  background: color-mix(in srgb, var(--brand) 6%, transparent);
-}
-.article-body[data-select-mode] > [data-block][data-selected='true'] {
-  background: color-mix(in srgb, var(--brand) 14%, transparent);
-}
-.article-body[data-select-mode] > [data-block]:focus-visible {
-  outline: 2px solid var(--info);
-  outline-offset: 2px;
-}
-.article-body[data-select-mode] > [data-block] > .block-check {
-  position: absolute;
-  inset-inline-start: 0.6rem;
-  top: 0.55rem;
-  z-index: 1;
-  display: block;
-  box-sizing: border-box;
-  width: 1.4rem;
-  height: 1.4rem;
-  border: 2px solid var(--border-strong);
-  border-radius: 9999px;
-  background: var(--surface);
-  /* A finger that starts on the check mark drags it along the blocks instead of scrolling the page. */
-  touch-action: none;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
-}
-.article-body[data-select-mode] > [data-block] > .block-check::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  width: 0.35rem;
-  height: 0.7rem;
-  border: solid #fff;
-  border-width: 0 2px 2px 0;
-  opacity: 0;
-  transform: translate(-50%, -55%) rotate(45deg);
-}
-.article-body[data-select-mode] > [data-block][data-selected='true'] > .block-check {
-  border-color: var(--brand);
-  background: var(--brand);
-}
-.article-body[data-select-mode] > [data-block][data-selected='true'] > .block-check::after {
-  opacity: 1;
-}
-/* Nothing inside a block reacts to the pointer meanwhile: a click only ticks the block. */
-.article-body[data-select-mode] > [data-block] > :not(.block-check) {
-  pointer-events: none;
-}
-.article-body[data-select-mode] .md-heading-link {
-  display: none !important;
 }
 
 /* The box under selected article text: copy as a Telegram link / Markdown link / plain text (SelectionCopyMenu.tsx). */

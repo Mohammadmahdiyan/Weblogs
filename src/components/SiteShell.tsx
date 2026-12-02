@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Menu, X } from 'lucide-react'
 import { clsx } from 'clsx'
 import siteConfig from '../site.config'
 import { ThemeToggle } from './ThemeControls'
-import { FontControls } from './FontControls'
+import { FontControls, FontResetButton } from './FontControls'
 import { StyleSwitcher } from './StyleSwitcher'
 import type { ArticleMeta } from '../lib/types'
 import { useAdultAccess } from '../lib/adultAccess'
@@ -127,9 +127,13 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
             </SiteLink>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-light)] pt-4">
-          <ThemeToggle />
-          <FontControls />
+        <div className="flex flex-col gap-3 border-t border-[var(--border-light)] pt-4">
+          {/* The reset button sits opposite the theme choice, on the same row. */}
+          <div className="flex items-center justify-between gap-3">
+            <ThemeToggle />
+            <FontResetButton />
+          </div>
+          <FontControls showReset={false} />
         </div>
       </nav>
     </div>

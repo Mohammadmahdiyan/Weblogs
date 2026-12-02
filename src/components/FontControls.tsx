@@ -108,7 +108,17 @@ export function FontProvider({ children }: { children: ReactNode }) {
 // Sizes are in px on purpose: this control must keep its size (and fit a phone) however big the text is set.
 const buttonClass = 'inline-flex size-[36px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--brand)] focus-visible:outline-2 focus-visible:outline-[var(--info)] disabled:opacity-40'
 
-export function FontControls() {
+/** The «reset font and size» button, on its own (the drawer puts it opposite the theme choice). */
+export function FontResetButton() {
+  const { resetFont } = useFont()
+  return (
+    <button type="button" onClick={resetFont} aria-label="بازنشانی فونت و اندازه" title="بازنشانی فونت و اندازه" className={buttonClass}>
+      <RotateCcw aria-hidden="true" className="size-[16px]" />
+    </button>
+  )
+}
+
+export function FontControls({ showReset = true }: { showReset?: boolean }) {
   const { fonts, current, setFont, size, setSize, resetFont } = useFont()
 
   return (
@@ -147,9 +157,11 @@ export function FontControls() {
         <output className="min-w-[44px] text-center tabular-nums" aria-live="polite">{size}٪</output>
       </div>
 
-      <button type="button" onClick={resetFont} aria-label="بازنشانی فونت و اندازه" title="بازنشانی" className={buttonClass}>
-        <RotateCcw aria-hidden="true" className="size-[16px]" />
-      </button>
+      {showReset && (
+        <button type="button" onClick={resetFont} aria-label="بازنشانی فونت و اندازه" title="بازنشانی" className={buttonClass}>
+          <RotateCcw aria-hidden="true" className="size-[16px]" />
+        </button>
+      )}
     </div>
   )
 }

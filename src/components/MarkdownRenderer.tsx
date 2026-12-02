@@ -605,7 +605,7 @@ function Spoiler({
   const [showAnimationText, setShowAnimationText] = useState(false)
   // Screen position (viewport px) the floating phrase starts from: the top of the first line of the censored text.
   const [phraseAnchor, setPhraseAnchor] = useState<{ x: number; y: number } | null>(null)
-  const coverRef = useRef<HTMLButtonElement>(null)
+  const coverRef = useRef<HTMLSpanElement>(null)
 
   useEffect(() => {
     if (!showAnimationText) return
@@ -655,18 +655,26 @@ function Spoiler({
       {revealed ? (
         <span className="spoiler-revealed">{children}</span>
       ) : (
-        <button
+        // A span (not a <button>) so that it wraps and is sized exactly like the text around it.
+        <span
           ref={coverRef}
-          type="button"
+          role="button"
+          tabIndex={0}
           className="spoiler-cover"
           onClick={reveal}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              reveal()
+            }
+          }}
           aria-label="نمایش متن سانسورشده"
         >
           <span aria-hidden="true" className="spoiler-hidden-text">
             {children}
           </span>
           <span className="sr-only">برای نمایش متن کلیک کنید</span>
-        </button>
+        </span>
       )}
       {showAnimationText &&
         revealed &&
