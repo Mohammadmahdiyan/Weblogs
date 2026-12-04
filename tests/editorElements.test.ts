@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { EDITOR_ELEMENTS, STICKERS, applyAction, attributes, elementById, type Values } from '../src/lib/editorElements.ts'
+
+const build = (id: string, values: Values): string => {
+  const element = elementById(id)
+  if (!element || element.action.type !== 'dialog') throw new Error(`${id} is not a dialog element`)
+  const filled: Values = {}
+  for (const field of element.action.fields) filled[field.name] = values[field.name] ?? field.initial ?? ''
+  return element.action.build(filled)
+}
+
+describe('attributes', () => {
+  it('leaves out empty values and turns flags on', () => {
+    expect(attributes({ a: 'x', b: '', c: undefined, d: true, e: false })).toBe('{a="x" d}')
+    expect(attributes({ a: '', b: '' })).toBe('')
+  })
+  it('does not let a quote end the value', () => {
+    expect(attributes({ title: 'say "hi"\n there' })).toBe(`{title="say 'hi' there"}`)
+  })
+})
+
+describe('the buttons of the editor', () => {
+  it('have unique ids and every group is used', () => {
+    const ids = EDITOR_ELEMENTS.map((element) => element.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(new Set(EDITOR_ELEMENTS.map((element) => element.group)).size).toBe(7)
+  })
+
+  it('make the Markdown the site understands', () => {
+    expect(build('small', { text: 'سلام', size: 'کوچک', placement: 'وسط' })).toBe('((سلام))(سایز: کوچک، قرارگیری: وسط)')
+    expect(build('small', { text: 'سلام', size: 'متوسط', placement: 'بالا' })).toBe('((سلام))')
+    expect(build('image', { src: './photo.jpg', alt: 'سند' })).toBe('![سند](./photo.jpg)')
+    expect(build('video', { link: './clip.mp4', cover: './c.jpg', alt: 'فیلم' })).toBe('\n::video{link="./clip.mp4" cover="./c.jpg" alt="فیلم"}\n')
+    expect(build('audio', { link: 'https://x/a.mp3' })).toBe('\n::audio{link="https://x/a.mp3"}\n')
+    expect(build('gallery', { items: './a.jpg\n./b.mp4\n' })).toBe('\n:::gallery\n![](./a.jpg)\n![](./b.mp4)\n:::\n')
+    expect(build('youtube', { url: 'https://youtu.be/x', start: '1m30s' })).toBe('\n::youtube{url="https://youtu.be/x" start="1m30s"}\n')
+    expect(build('tooltip', { text: 'واژه', hint: 'معنی' })).toBe(':tooltip[واژه]{text="معنی"}')
+    expect(build('honorific', { sign: 'ع' })).toBe('(ع)')
+    expect(build('accordion', { title: 'پرسش', text: 'پاسخ', open: 'true' })).toBe('\n:::accordion\n:::item{title="پرسش" open}\nپاسخ\n:::\n:::\n')
+    expect(build('divider-text', { text: 'ادامه' })).toBe('\n--- ادامه ---\n')
+  })
+
+  it('link to a url, to an article of the site (with a heading), and to a minute of a video', () => {
+    expect(build('link', { text: 'سایت', kind: 'url', url: 'https://example.com' })).toBe('[سایت](https://example.com)')
+    expect(build('link', { text: 'مقاله', kind: 'article', article: '/media/a/b', heading: 'دلیل پاسخ' })).toBe('[مقاله](/media/a/b#دلیل-پاسخ)')
+    expect(build('video-time', { text: 'دقیقه', time: '2:30', video: '1', article: '' })).toBe('[دقیقه](#t=2:30)')
+    expect(build('video-time', { text: 'دقیقه', time: '90', video: '2', article: '/media/a/b' })).toBe('[دقیقه](/media/a/b#t=90&v=2)')
+  })
+
+  it('make a chat of lines, taking turns when a line has no side', () => {
+    expect(build('chat', { a: 'علی', b: '', messages: 'سلام\nچطوری\nالف: خوبی\nخوبم' })).toBe('\n::chat{a="علی"}\na(سلام)\nb(چطوری)\na(خوبی)\nb(خوبم)\n::\n')
+  })
+
+  it('make a table', () => {
+    expect(build('table', { columns: '2', rows: '1' })).toBe('\n| ستون 1 | ستون 2 |\n| --- | --- |\n|   |   |\n')
+  })
+
+  it('offer every sticker of the site', () => {
+    expect(STICKERS).toContain('😂')
+    expect(STICKERS.length).toBeGreaterThan(5)
+  })
+})
+
+describe('applyAction', () => {
+  const action = (id: string) => {
+    const element = elementById(id)
+    if (!element || element.action.type === 'dialog') throw new Error('no such simple action')
+    return element.action
+  }
+
+  it('wraps the selection, or a placeholder that stays selected', () => {
+    expect(applyAction(action('bold'), 'یک متن', 3, 6)).toEqual({ value: 'یک **متن**', start: 5, end: 8 })
+    const empty = applyAction(action('bold'), '', 0, 0)
+    expect(empty.value).toBe('**متن پررنگ**')
+    expect(empty.value.slice(empty.start, empty.end)).toBe('متن پررنگ')
+  })
+
+  it('puts a prefix in front of every line the selection touches (numbers count up)', () => {
+    expect(applyAction(action('h2'), 'الف\nب', 5, 5).value).toBe('الف\n## ب')
+    expect(applyAction(action('numbers'), 'الف\nب\nپ', 1, 6).value).toBe('1. الف\n2. ب\n3. پ')
+    expect(applyAction(action('quote-long'), 'متن', 0, 0).value).toBe('>$ متن')
+  })
+
+  it('inserts a snippet where the cursor is', () => {
+    expect(applyAction(action('divider'), 'الف', 3, 3).value).toBe('الف\n---\n')
+  })
+})

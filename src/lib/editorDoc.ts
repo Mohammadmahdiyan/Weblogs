@@ -1,0 +1,137 @@
+import type { ZipEntry } from './zip.ts'
+
+/**
+ * The pure part of the article editor (`/editor`): folder names, the text of `index.md`, and the files of the .zip
+ * that the editor hands over. Nothing here touches the page, so it is tested on its own.
+ */
+
+/** A folder name is the address of the article: only `a-z`, `0-9`, `-` and `_` (see the README, «افزودن مقاله»). */
+export const SEGMENT_PATTERN = /^[a-z0-9_-]+$/
+
+export const isValidSegment = (name: string): boolean => SEGMENT_PATTERN.test(name)
+
+/** Turns whatever was typed into a valid folder name: lower case, spaces and dots become `-`, everything else goes. */
+export function normalizeSegment(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[\s.]+/g, '-')
+    .replace(/[^a-z0-9_-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+/** A file name that is safe next to `index.md`; `taken` are the names already used (a counter is added to stay unique). */
+export function safeFileName(name: string, taken: ReadonlySet<string> = new Set()): string {
+  const dot = name.lastIndexOf('.')
+  const extension = dot > 0 ? name.slice(dot).toLowerCase().replace(/[^a-z0-9.]/g, '') : ''
+  const base = (dot > 0 ? name.slice(0, dot) : name).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'file'
+  let candidate = `${base}${extension}`
+  for (let counter = 2; taken.has(candidate); counter += 1) candidate = `${base}-${counter}${extension}`
+  return candidate
+}
+
+export interface ArticleSettings {
+  /** The name of the blog: the first `# ` line. The only required setting. */
+  title: string
+  tags: string[]
+  suggestions: string[]
+  description: string
+  readingTime: string
+  /** `show: false`: not on the published site. */
+  hidden: boolean
+  lang: string
+  dir: '' | 'rtl' | 'ltr'
+  coverEmbed: string
+  /** `https://…` address of the cover image (a cover FILE is added as `cover.<ext>` instead). */
+  cover: string
+}
+
+export const emptySettings = (): ArticleSettings => ({
+  title: '',
+  tags: [],
+  suggestions: [],
+  description: '',
+  readingTime: '',
+  hidden: false,
+  lang: '',
+  dir: '',
+  coverEmbed: '',
+  cover: '',
+})
+
+/** A YAML scalar: plain when that is safe, otherwise double-quoted (JSON strings are valid YAML). */
+function scalar(value: string): string {
+  const risky =
+    /[:#,[\]{}&*!|>'"%@`]/.test(value) || /^\s|\s$|^[-?]/.test(value) || /^(true|false|null|yes|no|on|off|~)$/i.test(value) || /^[\d.+-]+$/.test(value)
+  return risky ? JSON.stringify(value) : value
+}
+
+/** The frontmatter block: only the settings that were filled in (`tags` is always there, as `[]` when empty). */
+export function buildFrontmatter(settings: ArticleSettings): string {
+  const lines = [`tags: [${settings.tags.map((tag) => scalar(tag)).join(', ')}]`]
+  if (settings.suggestions.length > 0) {
+    lines.push('suggestions:', ...settings.suggestions.map((suggestion) => `  - ${scalar(suggestion)}`))
+  }
+  if (settings.description.trim()) lines.push(`description: ${JSON.stringify(settings.description.trim().replace(/\s+/g, ' '))}`)
+  if (settings.readingTime.trim() && Number(settings.readingTime) > 0) lines.push(`readingTime: ${Number(settings.readingTime)}`)
+  if (settings.hidden) lines.push('show: false')
+  if (settings.lang.trim()) lines.push(`lang: ${scalar(settings.lang.trim())}`)
+  if (settings.dir) lines.push(`dir: ${settings.dir}`)
+  if (settings.coverEmbed.trim()) lines.push(`coverEmbed: ${JSON.stringify(settings.coverEmbed.trim())}`)
+  if (settings.cover.trim()) lines.push(`cover: ${JSON.stringify(settings.cover.trim())}`)
+  return `---\n${lines.join('\n')}\n---`
+}
+
+/** The whole `index.md`: frontmatter, then `# title`, then the text. */
+export function buildMarkdown(settings: ArticleSettings, body: string): string {
+  const title = settings.title.trim().replace(/\s+/g, ' ')
+  return `${buildFrontmatter(settings)}\n\n# ${title}\n\n${body.trim()}\n`
+}
+
+export interface ExportInput {
+  /** `media` or `books`: the folder of `content/` the article goes to. */
+  collection: string
+  /** The folders below it, down to the one that holds the article folder. */
+  path: readonly string[]
+  /** The article's own folder (the one with `index.md` in it). */
+  folder: string
+  markdown: string
+  /** Files that sit next to `index.md` (pictures, videos, `cover.jpg` …). */
+  assets: readonly { name: string; data: Uint8Array }[]
+}
+
+/** `content/<collection>/<folders…>/<folder>` */
+export const articleDirectory = (input: Pick<ExportInput, 'collection' | 'path' | 'folder'>): string =>
+  ['content', input.collection, ...input.path, input.folder].join('/')
+
+/** The files of the zip: `content/<collection>/<folders…>/<folder>/index.md`, and the assets next to it. */
+export function exportEntries(input: ExportInput): ZipEntry[] {
+  const directory = articleDirectory(input)
+  return [
+    { path: `${directory}/index.md`, data: new TextEncoder().encode(input.markdown) },
+    ...input.assets.map((asset) => ({ path: `${directory}/${asset.name}`, data: asset.data })),
+  ]
+}
+
+export const zipFileName = (folder: string): string => `${folder}.zip`
+
+// ───────────────────────────── the existing folders (to choose where the new article goes)
+
+/** Folders that already exist below `path`: the proper prefixes of the article slugs (article folders themselves are not parents). */
+export function childFolders(slugs: readonly string[], path: readonly string[]): string[] {
+  const articles = new Set(slugs)
+  const found = new Set<string>()
+  for (const slug of slugs) {
+    const parts = slug.split('/')
+    // Something below `path` with at least one more level under it (otherwise it is an article, not a folder).
+    if (parts.length <= path.length + 1 || !path.every((segment, index) => parts[index] === segment)) continue
+    const child = parts[path.length]
+    if (!articles.has(parts.slice(0, path.length + 1).join('/'))) found.add(child)
+  }
+  return [...found].sort((first, second) => first.localeCompare(second))
+}
+
+/** Would `…/<path>/<folder>` overwrite an article that exists? */
+export const articleExists = (slugs: readonly string[], path: readonly string[], folder: string): boolean =>
+  slugs.includes([...path, folder].join('/'))
