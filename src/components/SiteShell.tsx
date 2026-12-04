@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Menu, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Menu, Plus, X } from 'lucide-react'
 import { clsx } from 'clsx'
 import siteConfig from '../site.config'
 import { ThemeToggle } from './ThemeControls'
@@ -126,6 +126,15 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
               {item.label}
             </SiteLink>
           ))}
+          {/* The article editor: makes the index.md (and a zip of it) for a new article. */}
+          <Link
+            to="/editor"
+            onClick={onClose}
+            className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-strong)] px-3 py-3 text-start font-semibold text-[var(--brand)] no-underline hover:bg-[var(--surface-alt)]"
+          >
+            <Plus aria-hidden="true" className="size-5" />
+            ساخت مقالهٔ جدید (md)
+          </Link>
         </div>
         <div className="flex flex-col gap-3 border-t border-[var(--border-light)] pt-4">
           {/* The reset button sits opposite the theme choice, on the same row. */}
@@ -177,6 +186,14 @@ function Header() {
                 </div>
               </details>
             </div>
+            <Link
+              to="/editor"
+              aria-label="ساخت مقالهٔ جدید (فایل md)"
+              title="ساخت مقالهٔ جدید (فایل md)"
+              className="hidden size-10 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-light)] text-[var(--brand)] no-underline hover:bg-[var(--surface-alt)] md:inline-flex"
+            >
+              <Plus aria-hidden="true" className="size-5" />
+            </Link>
             <StoryButton key={currentStory?.id ?? 'no-story'} data={currentStory} />
             <StyleSwitcher />
             <button

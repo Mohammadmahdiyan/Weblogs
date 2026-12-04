@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideSubmit, findExactMatches, parseSearchQuery, toContentSearchQuery } from '../src/lib/search.ts'
+import { decideSubmit, findExactMatches, parseSearchQuery, parseWordsQuery, toContentSearchQuery, toWordsSearchQuery } from '../src/lib/search.ts'
 
 const articles = [
   { slug: 'married-prophet-with-ayesha', title: 'ازدواج پیامبر ص با مادر عایشه رض', suggestions: ['دلیل ازدواج پیامبر ص با مادر عایشه رض', 'ازدواج پیامبر ص با دختر 6 ساله'] },
@@ -43,5 +43,26 @@ describe('content search offer', () => {
   it('parses the mode and the term', () => {
     expect(parseSearchQuery('محتوا::  بشر ')).toEqual({ contentSearch: true, term: 'بشر' })
     expect(parseSearchQuery('بشر')).toEqual({ contentSearch: false, term: 'بشر' })
+  })
+})
+
+describe('word by word search', () => {
+  it('parses the prefix', () => {
+    expect(parseWordsQuery('کلمات::بشر سلیمان')).toEqual({ wordSearch: true, term: 'بشر سلیمان' })
+    expect(parseWordsQuery(' کلمات :: x ')).toEqual({ wordSearch: true, term: 'x' })
+    expect(parseWordsQuery('بشر سلیمان')).toEqual({ wordSearch: false, term: 'بشر سلیمان' })
+  })
+
+  it('is offered for two words or more, once, and not after another search mode', () => {
+    expect(toWordsSearchQuery('بشر بن سلیمان')).toBe('کلمات::بشر بن سلیمان')
+    expect(toWordsSearchQuery('بشر')).toBeNull()
+    expect(toWordsSearchQuery('  ')).toBeNull()
+    expect(toWordsSearchQuery('کلمات::بشر سلیمان')).toBeNull()
+    expect(toWordsSearchQuery('محتوا::بشر سلیمان')).toBeNull()
+  })
+
+  it('does not make the content-search offer for a word search', () => {
+    expect(toContentSearchQuery('کلمات::بشر سلیمان')).toBeNull()
+    expect(toContentSearchQuery('بشر سلیمان')).toBe('محتوا::بشر سلیمان')
   })
 })

@@ -88,6 +88,77 @@ export function findContentMatch(content: string, query: string, context = SNIPP
   return findContentMatches(content, query, context)[0] ?? null
 }
 
+// ───────────────────────────── word by word
+
+export interface WordMatch extends ContentMatch {
+  /** The word (as the reader typed it) this snippet is centred on: the rarest one in the article. */
+  word: string
+  /** Which occurrence of `word` this is, in the article text (0-based; the title is not counted), for `articleHref`. */
+  occurrence: number
+  /** How many of the searched words are within `WORD_RADIUS` characters of this place (all of them = they are together). */
+  together: number
+}
+
+export interface WordsResult {
+  /** The words, each only once, as typed. */
+  words: string[]
+  /** Every place of the article where the rarest word is, the best (most words close by) first. */
+  matches: WordMatch[]
+  /** Higher is better: words close together first, then how often they occur. */
+  score: number
+}
+
+/** Words that are this close (in characters of the normalized text) count as «together». */
+export const WORD_RADIUS = 240
+
+/** The words of a query: split at spaces (not at ZWNJ, which is inside Persian words), each only once. */
+export function splitWords(query: string): string[] {
+  const seen = new Set<string>()
+  const words: string[] = []
+  for (const word of query.split(/\s+/u)) {
+    const key = normalizeWithMap(word).text
+    if (key && !seen.has(key)) {
+      seen.add(key)
+      words.push(word)
+    }
+  }
+  return words
+}
+
+function occurrencesIn(text: string, needle: string): number[] {
+  const found: number[] = []
+  for (let index = text.indexOf(needle); index >= 0; index = text.indexOf(needle, index + needle.length)) found.push(index)
+  return found
+}
+
+/**
+ * An article contains the words when EVERY word is somewhere in its text, in any order (ignoring ي/ی, ZWNJ, diacritics
+ * and digit forms, like all searches here). Returns null when one of them is missing. Otherwise the places of the
+ * rarest word, each with a snippet around it, ordered so that the places with the most of the other words close by come
+ * first: that is where the reader most likely wants to be taken.
+ */
+export function findWordMatches(content: string, query: string, titleLength = 0, context = SNIPPET_CONTEXT): WordsResult | null {
+  const words = splitWords(query)
+  if (words.length === 0) return null
+  const body = normalizedBody(content)
+  const needles = words.map((word) => normalizeWithMap(word).text)
+  const positions = needles.map((needle) => occurrencesIn(body.text, needle))
+  if (positions.some((list) => list.length === 0)) return null
+
+  const rarest = positions.reduce((best, list, index) => (list.length < positions[best].length ? index : best), 0)
+  const inTitle = positions[rarest].filter((index) => body.map[index] < titleLength).length
+  const matches = positions[rarest].map((index, order): WordMatch => {
+    const together = positions.filter((list) => list.some((other) => Math.abs(other - index) <= WORD_RADIUS)).length
+    const start = body.map[index]
+    const end = body.map[index + needles[rarest].length - 1] + 1
+    return { ...snippetAt(content, start, end, context), word: words[rarest], occurrence: Math.max(0, order - inTitle), together }
+  })
+  matches.sort((first, second) => second.together - first.together || first.start - second.start)
+
+  const total = positions.reduce((sum, list) => sum + list.length, 0)
+  return { words, matches, score: matches[0].together * 1000 + Math.min(total, 999) }
+}
+
 /**
  * Which occurrence INSIDE THE ARTICLE TEXT a search hit is. The search index starts with the article title,
  * which is not part of the rendered body, so hits that sit in the title do not count.

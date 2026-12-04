@@ -55,6 +55,29 @@ export function parseSearchQuery(query: string): { contentSearch: boolean; term:
 export function toContentSearchQuery(query: string): string | null {
   const { contentSearch } = parseSearchQuery(query)
   const term = query.trim()
-  if (contentSearch || !term) return null
+  if (contentSearch || WORDS_SEARCH_PATTERN.test(query) || !term) return null
   return `${CONTENT_SEARCH_PREFIX}${term}`
+}
+
+/** Prefix that switches the search box to “word by word”: the articles that contain ALL the words, anywhere in the text. */
+export const WORDS_SEARCH_PREFIX = 'کلمات::'
+
+const WORDS_SEARCH_PATTERN = /^\s*کلمات\s*::/u
+
+/** Like `parseSearchQuery`, for the word-by-word mode. */
+export function parseWordsQuery(query: string): { wordSearch: boolean; term: string } {
+  const wordSearch = WORDS_SEARCH_PATTERN.test(query)
+  return { wordSearch, term: wordSearch ? query.replace(WORDS_SEARCH_PATTERN, '').trim() : query }
+}
+
+/**
+ * The search-box value after the reader accepts “word by word” for a query that found nothing:
+ * `بشر سلیمان بصری` → `کلمات::بشر سلیمان بصری`. Only for two words or more (one word is the same as searching the
+ * content), and not for a query that already is a content or word search.
+ */
+export function toWordsSearchQuery(query: string): string | null {
+  const term = query.trim()
+  if (WORDS_SEARCH_PATTERN.test(query) || CONTENT_SEARCH_PATTERN.test(query)) return null
+  if (term.split(/\s+/u).filter(Boolean).length < 2) return null
+  return `${WORDS_SEARCH_PREFIX}${term}`
 }

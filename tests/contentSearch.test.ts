@@ -4,7 +4,9 @@ import {
   bodyOccurrence,
   findContentMatch,
   findContentMatches,
+  findWordMatches,
   parseOccurrence,
+  splitWords,
 } from '../src/lib/contentSearch.ts'
 
 describe('findContentMatch', () => {
@@ -71,5 +73,40 @@ describe('occurrence in the link', () => {
     const matches = findContentMatches('هدف عنوان. متن هدف و باز هدف', 'هدف')
     expect(bodyOccurrence(matches, 0, 'هدف عنوان'.length)).toBe(0)
     expect(bodyOccurrence(matches, 2, 'هدف عنوان'.length)).toBe(1)
+  })
+})
+
+describe('findWordMatches (word by word)', () => {
+  const content = 'ابتدا از بشر سخن گفتند و پس از آن حدیث دیگری آمد. بعدها در جای دیگر نام سلیمان و بشر در کنار هم آمد، بصری هم بود.'
+
+  it('needs every word, in any order', () => {
+    expect(findWordMatches(content, 'سلیمان بشر')).not.toBeNull()
+    expect(findWordMatches(content, 'بشر سلیمان نیست')).toBeNull()
+    expect(findWordMatches(content, '   ')).toBeNull()
+  })
+
+  it('centres the snippet on the rarest word and puts the place where the words are close first', () => {
+    const result = findWordMatches(content, 'بشر سلیمان')
+    expect(result?.words).toEqual(['بشر', 'سلیمان'])
+    expect(result?.matches[0].word).toBe('سلیمان')
+    expect(result?.matches[0].together).toBe(2)
+    expect(result?.matches[0].match).toBe('سلیمان')
+  })
+
+  it('counts the occurrences of the rarest word without the title', () => {
+    const body = `${'عنوان بشر'} ${'بشر و سلیمان و بشر'}`
+    const result = findWordMatches(body, 'بشر سلیمان', 'عنوان بشر'.length)
+    expect(result?.matches[0].word).toBe('سلیمان')
+    expect(result?.matches[0].occurrence).toBe(0)
+  })
+
+  it('ranks articles with the words together above those with them far apart', () => {
+    const near = findWordMatches('بشر و سلیمان کنار هم', 'بشر سلیمان')
+    const far = findWordMatches(`بشر ${'الف '.repeat(200)} سلیمان`, 'بشر سلیمان')
+    expect(near?.score ?? 0).toBeGreaterThan(far?.score ?? 0)
+  })
+
+  it('does not split at ZWNJ and ignores repeated words', () => {
+    expect(splitWords('می‌خواهم  می‌خواهم دیگر')).toEqual(['می‌خواهم', 'دیگر'])
   })
 })

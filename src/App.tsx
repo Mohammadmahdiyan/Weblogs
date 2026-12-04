@@ -15,6 +15,7 @@ const HiddenArticlePage = lazy(() =>
 const PendingBookPage = lazy(() =>
   import('./pages/PendingBookPage').then((module) => ({ default: module.PendingBookPage })),
 )
+const EditorPage = lazy(() => import('./pages/EditorPage').then((module) => ({ default: module.EditorPage })))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((module) => ({ default: module.NotFoundPage })))
 
 function CategoryPage({ category }: { category: CollectionId }) {
@@ -90,6 +91,7 @@ export default function App() {
           <Route path="/blog/*" element={<LegacyBlogRoute />} />
           <Route path="/books/*" element={<CategoryPage category="books" />} />
           <Route path="/media/*" element={<CategoryPage category="media" />} />
+          <Route path="/editor" element={<EditorPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>

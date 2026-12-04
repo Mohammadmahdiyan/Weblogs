@@ -1,11 +1,18 @@
 import Fuse from 'fuse.js'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { clsx } from 'clsx'
 import { Search, ArrowUp, ArrowDown, CornerDownLeft } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { normalizeSearchText } from '../lib/normalize'
-import { decideSubmit, parseSearchQuery, toContentSearchQuery } from '../lib/search'
-import { articleHref, bodyOccurrence, findContentMatches, type ContentMatch } from '../lib/contentSearch'
+import { decideSubmit, parseSearchQuery, parseWordsQuery, toContentSearchQuery, toWordsSearchQuery } from '../lib/search'
+import {
+  articleHref,
+  bodyOccurrence,
+  findContentMatches,
+  findWordMatches,
+  type ContentMatch,
+  type WordMatch,
+} from '../lib/contentSearch'
 import { pageTargets, parsePageQuery, suggestBooks } from '../lib/bookQuery'
 import type { ArticleMeta, SearchEntry } from '../lib/types'
 import { useAdultAccess } from '../lib/adultAccess'
@@ -16,6 +23,8 @@ interface SearchResult {
   matchedPhrase: string
   /** Content search only: every occurrence in the article, each with the match in the middle of its text. */
   matches?: ContentMatch[]
+  /** Word-by-word search: the searched words, to be highlighted wherever they stand in the snippet. */
+  words?: string[]
   /** Length of the title at the start of the indexed content (not part of the rendered article body). */
   titleLength?: number
   /** Books: «name ص۲۱۶» opens this page of the book. */
@@ -49,6 +58,42 @@ function SnippetText({ snippet }: { snippet: ContentMatch }) {
         {snippet.match}
       </mark>
       {snippet.after}
+    </>
+  )
+}
+
+const MARK_CLASS = 'rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--brand)_18%,transparent)] text-[var(--text)]'
+
+/** `text` with every searched word marked (matching like the search does: ي/ی, ZWNJ, diacritics ignored). */
+function HighlightedWords({ text, words }: { text: string; words: readonly string[] }) {
+  const ranges: [number, number][] = []
+  for (const word of words) {
+    for (const found of findContentMatches(text, word, 0)) ranges.push([found.start, found.start + found.match.length])
+  }
+  ranges.sort((first, second) => first[0] - second[0])
+  const merged: [number, number][] = []
+  for (const range of ranges) {
+    const last = merged[merged.length - 1]
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1])
+    else merged.push([...range])
+  }
+  const parts: ReactNode[] = []
+  let cursor = 0
+  merged.forEach(([start, end], index) => {
+    parts.push(text.slice(cursor, start), <mark key={index} className={MARK_CLASS}>{text.slice(start, end)}</mark>)
+    cursor = end
+  })
+  parts.push(text.slice(cursor))
+  return <>{parts}</>
+}
+
+/** Word-by-word description: the place where the words are closest, every searched word marked. */
+function WordSnippet({ snippet, words }: { snippet: ContentMatch; words: readonly string[] }) {
+  return (
+    <>
+      <HighlightedWords text={snippet.before} words={words} />
+      <mark className={clsx(MARK_CLASS, 'px-0.5 font-semibold')}>{snippet.match}</mark>
+      <HighlightedWords text={snippet.after} words={words} />
     </>
   )
 }
@@ -118,8 +163,13 @@ export function ArticleSearch({
     [normalizedEntries],
   )
 
-  const { contentSearch, term } = parseSearchQuery(query)
-  const contentQuery = contentSearch ? term : ''
+  // «محتوا::عبارت» searches the text for the phrase; «کلمات::الف ب» for the articles that contain ALL the words. Both look
+  // inside the articles, so they share most of the code below.
+  const parsedContent = parseSearchQuery(query)
+  const parsedWords = parseWordsQuery(query)
+  const wordSearch = parsedWords.wordSearch
+  const contentSearch = parsedContent.contentSearch || wordSearch
+  const contentQuery = wordSearch ? parsedWords.term : parsedContent.contentSearch ? parsedContent.term : ''
 
   useEffect(() => {
     const normalizedQuery = normalizeSearchText(contentSearch ? contentQuery : query)
@@ -129,7 +179,29 @@ export function ArticleSearch({
     }
 
     const timer = window.setTimeout(() => {
-      if (contentSearch) {
+      if (wordSearch) {
+        const hits: SearchResult[] = safeSearchIndex
+          .flatMap((entry) => {
+            const content = entry.content ?? ''
+            const titleLength = content.startsWith(entry.title) ? entry.title.length : 0
+            const found = findWordMatches(content, contentQuery, titleLength)
+            if (!found) return []
+            const first = found.matches[0]
+            return [
+              {
+                entry,
+                score: found.score,
+                matchedPhrase: `${first.before}${first.match}${first.after}`,
+                matches: found.matches,
+                titleLength,
+                words: found.words,
+              },
+            ]
+          })
+          .sort((first, second) => second.score - first.score)
+          .slice(0, 8)
+        setResults(hits)
+      } else if (contentSearch) {
         const hits: SearchResult[] = safeSearchIndex
           .flatMap((entry) => {
             const content = entry.content ?? ''
@@ -200,18 +272,31 @@ export function ArticleSearch({
       setOpen(true)
     }, 70)
     return () => window.clearTimeout(timer)
-  }, [bookMode, contentSearch, contentQuery, fuse, query, safeArticles, safeSearchIndex])
+  }, [bookMode, contentSearch, wordSearch, contentQuery, fuse, query, safeArticles, safeSearchIndex])
 
   const activeQueryLength = normalizeSearchText(contentSearch ? contentQuery : query).length
   const visibleResults = activeQueryLength >= 2 ? results : []
   const nothingFound = activeQueryLength >= 2 && settledQuery === query && visibleResults.length === 0
   // Offered only after a normal search found nothing; after a content search the plain “not found” remains.
   const contentSearchTarget = nothingFound && !jumpNote ? toContentSearchQuery(query) : null
-  const optionCount = visibleResults.length || (contentSearchTarget ? 1 : 0)
+  // …and, for two words or more, the second offer: the articles that contain all of them anywhere in the text.
+  const wordsSearchTarget = nothingFound && !jumpNote ? toWordsSearchQuery(query) : null
+  const offers = [
+    contentSearchTarget && {
+      target: contentSearchTarget,
+      title: 'می‌خواهید در محتوا جست‌وجو کنید؟',
+      hint: 'عبارت، همان‌طور که نوشتید، پشت‌سرهم',
+    },
+    wordsSearchTarget && {
+      target: wordsSearchTarget,
+      title: 'می‌خواهید کلمه‌به‌کلمه جست‌وجو کنید؟',
+      hint: 'مقاله‌ای که همهٔ این کلمه‌ها داخلش باشد، هرجا و به هر ترتیب',
+    },
+  ].filter((offer): offer is { target: string; title: string; hint: string } => Boolean(offer))
+  const optionCount = visibleResults.length || offers.length
 
-  function searchInContent() {
-    if (!contentSearchTarget) return
-    setQuery(contentSearchTarget)
+  function acceptOffer(target: string) {
+    setQuery(target)
     setActiveIndex(-1)
     setOpen(true)
     inputRef.current?.focus()
@@ -224,6 +309,9 @@ export function ArticleSearch({
     if (result.jump) return `${basePath}/${result.entry.slug}/${result.jump.page}`
     if (!contentSearch) return articleHref(result.entry.slug, '', 0, basePath)
     const index = occurrenceOf(result)
+    // Word by word: the article opens at the rarest word, at the place that was shown.
+    const word = result.words ? (result.matches?.[index] as WordMatch | undefined) : undefined
+    if (word) return articleHref(result.entry.slug, word.word, word.occurrence, basePath)
     return articleHref(
       result.entry.slug,
       contentQuery,
@@ -238,8 +326,8 @@ export function ArticleSearch({
   }
 
   function submit() {
-    if (contentSearchTarget && activeIndex === 0) {
-      searchInContent()
+    if (offers.length > 0 && visibleResults.length === 0 && activeIndex >= 0 && offers[activeIndex]) {
+      acceptOffer(offers[activeIndex].target)
       return
     }
     // Activating a highlighted option always wins.
@@ -406,7 +494,9 @@ export function ArticleSearch({
                           ) : (
                             !result.suggestion && (
                               <span className={clsx('text-xs text-[var(--text-secondary)]', snippet && 'text-center')}>
-                                {snippet ? (
+                                {snippet && result.words ? (
+                                  <WordSnippet snippet={snippet} words={result.words} />
+                                ) : snippet ? (
                                   <SnippetText snippet={snippet} />
                                 ) : (
                                   <HighlightedPhrase text={matchedPhrase} query={query} />
@@ -468,24 +558,26 @@ export function ArticleSearch({
             </ul>
           ) : (
             <div>
-              {contentSearchTarget && (
+              {offers.map((offer, index) => (
                 <button
-                  id="article-search-option-0"
+                  key={offer.target}
+                  id={`article-search-option-${index}`}
                   type="button"
                   role="option"
-                  aria-selected={activeIndex === 0}
+                  aria-selected={activeIndex === index}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={searchInContent}
-                  onMouseEnter={() => setActiveIndex(0)}
+                  onClick={() => acceptOffer(offer.target)}
+                  onMouseEnter={() => setActiveIndex(index)}
                   className="flex w-full items-center gap-3 border-b border-[var(--border-light)] px-4 py-3 text-start hover:bg-[var(--surface-alt)] aria-selected:bg-[var(--surface-alt)]"
                 >
                   <Search aria-hidden="true" className="size-5 shrink-0 text-[var(--brand)]" />
                   <span className="grid min-w-0 gap-1">
-                    <span className="text-sm font-semibold text-[var(--text)]">می‌خواهید در محتوا جست‌وجو کنید؟</span>
-                    <span className="truncate text-xs text-[var(--text-secondary)]">{contentSearchTarget}</span>
+                    <span className="text-sm font-semibold text-[var(--text)]">{offer.title}</span>
+                    <span className="text-xs text-[var(--text-secondary)]">{offer.hint}</span>
+                    <span className="truncate text-xs text-[var(--muted)]">{offer.target}</span>
                   </span>
                 </button>
-              )}
+              ))}
               <p role="status" className="m-0 px-4 py-5 text-start text-sm text-[var(--text-secondary)]">
                 {jumpNote ?? 'نتیجه‌ای پیدا نشد؛ عبارت دیگری را امتحان کنید.'}
               </p>
