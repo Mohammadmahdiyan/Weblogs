@@ -76,6 +76,10 @@ describe('index.md', () => {
     })
   })
 
+  it('ignores legacy unknown language values when importing Markdown', () => {
+    expect(parseMarkdownDocument('---\ntags: []\nlang: unknown\n---\n\n# Title\n').settings.lang).toBe('')
+  })
+
   it('has tags always, the filled-in settings, then # title and the text', () => {
     const settings = { ...emptySettings(), title: ' ازدواج  پیامبر ', tags: ['دفاع از اسلام', 'a: b'], suggestions: ['عبارت اول', '12'] }
     expect(buildMarkdown(settings, '\nمتن\n')).toBe(

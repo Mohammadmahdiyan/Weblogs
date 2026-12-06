@@ -53,7 +53,7 @@ export interface ArticleSettings {
   readingTime: string
   /** `show: false`: not on the published site. */
   hidden: boolean
-  lang: string
+  lang: '' | 'fa' | 'en' | 'ar'
   dir: '' | 'rtl' | 'ltr'
   coverEmbed: string
   /** `https://…` address of the cover image (a cover FILE is added as `cover.<ext>` instead). */
@@ -102,7 +102,7 @@ export function parseMarkdownDocument(markdown: string): { settings: ArticleSett
         else if (key === 'description') settings.description = value
         else if (key === 'readingTime') settings.readingTime = value
         else if (key === 'show') settings.hidden = value === 'false'
-        else if (key === 'lang') settings.lang = value
+        else if (key === 'lang' && (value === 'fa' || value === 'en' || value === 'ar')) settings.lang = value
         else if (key === 'dir' && (value === 'rtl' || value === 'ltr')) settings.dir = value
         else if (key === 'coverEmbed') settings.coverEmbed = value
         else if (key === 'cover') settings.cover = value
@@ -166,7 +166,7 @@ export function buildFrontmatter(settings: ArticleSettings): string {
   if (settings.description.trim()) lines.push(`description: ${JSON.stringify(settings.description.trim().replace(/\s+/g, ' '))}`)
   if (settings.readingTime.trim() && Number(settings.readingTime) > 0) lines.push(`readingTime: ${Number(settings.readingTime)}`)
   if (settings.hidden) lines.push('show: false')
-  if (settings.lang.trim()) lines.push(`lang: ${scalar(settings.lang.trim())}`)
+  if (settings.lang) lines.push(`lang: ${scalar(settings.lang)}`)
   if (settings.dir) lines.push(`dir: ${settings.dir}`)
   if (settings.coverEmbed.trim()) lines.push(`coverEmbed: ${JSON.stringify(settings.coverEmbed.trim())}`)
   if (settings.cover.trim()) lines.push(`cover: ${JSON.stringify(settings.cover.trim())}`)

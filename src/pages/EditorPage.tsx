@@ -26,6 +26,7 @@ import { checkboxClassName, controlClassName } from '../components/editor/ui.sty
 /** Everything typed so far; kept in the browser, so a reload does not lose the text (chosen files are not kept). */
 interface Draft {
   step: 1 | 2 | 3 | 4
+  optionalSettingsExpanded: boolean
   collection: CollectionId | ''
   /** Folders below the collection, down to where the article folder goes. */
   path: string[]
@@ -48,13 +49,20 @@ const STEP_HELPERS = [
 ] as const
 const STEP_ICONS = [Folder, Settings2, PenLine, Download] as const
 
-const initialDraft = (): Draft => ({ step: 1, collection: '', path: [], created: [], folder: '', settings: emptySettings(), body: '' })
+const initialDraft = (): Draft => ({ step: 1, optionalSettingsExpanded: false, collection: '', path: [], created: [], folder: '', settings: emptySettings(), body: '' })
 
 function loadDraft(): Draft {
   try {
     const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null') as Partial<Draft> | null
     if (!saved || typeof saved !== 'object') return initialDraft()
-    return { ...initialDraft(), ...saved, settings: { ...emptySettings(), ...saved.settings } }
+    const savedLang = saved.settings?.lang
+    const lang = savedLang === 'fa' || savedLang === 'en' || savedLang === 'ar' ? savedLang : ''
+    return {
+      ...initialDraft(),
+      ...saved,
+      optionalSettingsExpanded: saved.optionalSettingsExpanded === true,
+      settings: { ...emptySettings(), ...saved.settings, lang },
+    }
   } catch {
     return initialDraft()
   }
@@ -97,6 +105,7 @@ export function EditorPage() {
   const mdFileRef = useRef<HTMLInputElement>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const stepCardRef = useRef<HTMLDivElement>(null)
+  const optionalSettingsRef = useRef<HTMLDivElement>(null)
   const folderSectionRef = useRef<HTMLElement>(null)
   const articleFolderInputRef = useRef<HTMLInputElement>(null)
   const choiceWasEmptyRef = useRef(!draft.collection)
@@ -445,6 +454,10 @@ export function EditorPage() {
     return () => window.removeEventListener('beforeunload', warnBeforeLeave)
   }, [hasUnsavedContent])
 
+  useEffect(() => {
+    if (optionalSettingsRef.current) optionalSettingsRef.current.inert = !draft.optionalSettingsExpanded
+  }, [draft.optionalSettingsExpanded, draft.step])
+
   async function download() {
     if (!collection) return
     try {
@@ -497,6 +510,10 @@ export function EditorPage() {
       (['media', 'books'] as const).flatMap((id) =>
         siteCollections[id].items.map((item) => ({ path: `${siteCollections[id].route}/${item.slug}`, title: item.title })),
       ),
+    [],
+  )
+  const existingTags = useMemo(
+    () => [...new Set((['media', 'books'] as const).flatMap((id) => siteCollections[id].items.flatMap((item) => item.tags)))].sort((a, b) => a.localeCompare(b)),
     [],
   )
 
@@ -849,135 +866,206 @@ export function EditorPage() {
       {/* ───────── 2. settings */}
       {draft.step === 2 && (
         <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
-        <Card className="grid gap-5">
-        <EditorStepHeading step={2} />
-        <section aria-label="تنظیمات مقاله" className="grid gap-5">
-          <Field
-            label="نام مقاله (عنوان)"
-            htmlFor="setting-title"
-            required
-            error={!titleValid ? 'برای ادامه، عنوان مقاله را بنویسید.' : undefined}
-            hint={<>عنوان اولین خط <code dir="ltr">#</code> مقاله می‌شود. فقط این مورد اجباری است.</>}
-          >
-            <input
-              id="setting-title"
-              value={draft.settings.title}
-              onChange={(event) => updateSettings({ title: event.target.value })}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && titleValid) {
-                  event.preventDefault()
-                  navigateStep(3)
-                }
-              }}
-              className={controlClassName}
-            />
-          </Field>
+          <Card className="grid gap-5">
+            <section aria-label="عنوان مقاله" className="grid gap-3">
+              <Field label="اسم مقاله (عنوان)" htmlFor="setting-title" required error={!titleValid ? 'برای ادامه، عنوان مقاله را بنویسید.' : undefined}>
+                <input
+                  id="setting-title"
+                  autoFocus
+                  value={draft.settings.title}
+                  onChange={(event) => updateSettings({ title: event.target.value })}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && titleValid) {
+                      event.preventDefault()
+                      navigateStep(3)
+                    }
+                  }}
+                  className={`${controlClassName} min-h-14 text-lg font-semibold`}
+                />
+              </Field>
+            </section>
 
-          <details className="grid gap-4 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3">
-            <summary className="cursor-pointer text-sm font-semibold">تنظیمات بیشتر و اختیاری</summary>
-            <p className="m-0 mt-3 text-sm text-[var(--text-secondary)]">
-              اختیاری‌ها در بالای فایل، بین دو خط <code dir="ltr">---</code> نوشته می‌شوند:
-            </p>
-
-          <div className="grid gap-1">
-            <label htmlFor="setting-tags" className="text-sm font-semibold">برچسب‌ها (tags)</label>
-            <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] p-2">
-              {draft.settings.tags.map((tag) => (
-                <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-alt)] px-3 py-1 text-sm">
-                  {tag}
-                  <IconButton label={`حذف برچسب ${tag}`} onClick={() => updateSettings({ tags: draft.settings.tags.filter((item) => item !== tag) })} className="size-8 min-h-8">
-                    <X aria-hidden="true" className="size-3.5" />
-                  </IconButton>
+            <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-light)] border-s-[3px] border-s-[var(--info)] bg-[var(--surface-alt)]">
+              <button
+                type="button"
+                aria-expanded={draft.optionalSettingsExpanded}
+                aria-controls="optional-article-settings"
+                onClick={() => update({ optionalSettingsExpanded: !draft.optionalSettingsExpanded })}
+                className="relative grid min-h-20 w-full grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-3 overflow-hidden p-4 text-start text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--info)]"
+              >
+                <span className={`pointer-events-none absolute inset-x-0 bottom-0 h-9 bg-gradient-to-t from-[var(--surface-alt)] to-transparent transition-opacity duration-150 motion-reduce:transition-none ${draft.optionalSettingsExpanded ? 'opacity-0' : 'opacity-100'}`} aria-hidden="true" />
+                <span className="relative z-[1] grid min-w-0 gap-2">
+                  <span className="font-semibold">تنظیمات بیشتر (اختیاری)</span>
+                  <span className="flex max-h-12 min-h-6 flex-wrap items-center gap-1.5 overflow-hidden text-xs text-[var(--text-secondary)]">
+                    {draft.settings.tags.length || draft.settings.cover || coverName || draft.settings.lang ? (
+                      <>
+                        {draft.settings.tags.length > 0 && <Badge>{draft.settings.tags.length.toLocaleString('fa-IR')} برچسب</Badge>}
+                        {draft.settings.suggestions.length > 0 && <Badge>{draft.settings.suggestions.length.toLocaleString('fa-IR')} پیشنهاد</Badge>}
+                        {draft.settings.description && <Badge>توضیح</Badge>}
+                        {(draft.settings.cover || coverName) && <Badge tone="success">کاور</Badge>}
+                        {draft.settings.lang && <span dir="ltr"><Badge>{draft.settings.lang}</Badge></span>}
+                        {draft.settings.dir && <Badge>{draft.settings.dir === 'rtl' ? 'راست‌چین' : 'چپ‌چین'}</Badge>}
+                        {draft.settings.readingTime && <Badge>{draft.settings.readingTime} دقیقه</Badge>}
+                        {draft.settings.hidden && <Badge tone="warning">پنهان</Badge>}
+                      </>
+                    ) : (
+                      <span className="line-clamp-2">برچسب‌ها، پیشنهادهای جست‌وجو، توضیح، زبان، کاور …</span>
+                    )}
+                  </span>
                 </span>
-              ))}
-              <input
-                id="setting-tags"
-                value={tagText}
-                placeholder="برچسب را بنویسید و Enter بزنید"
-                onChange={(event) => setTagText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ',' || event.key === '،') {
-                    event.preventDefault()
-                    const tag = tagText.trim()
-                    if (tag && !draft.settings.tags.includes(tag)) updateSettings({ tags: [...draft.settings.tags, tag] })
-                    setTagText('')
-                  }
-                }}
-                className={`${controlClassName} min-w-48 flex-1 border-0 bg-transparent px-1 py-1`}
-              />
-            </div>
-          </div>
-
-          <Field label="پیشنهادهای جست‌وجو (suggestions)" htmlFor="setting-suggestions" hint="هر خط یک عبارت؛ برای رسیدن مستقیم به مقاله، متن دقیق عبارت را وارد کنید.">
-            <textarea
-              id="setting-suggestions"
-              rows={4}
-              value={draft.settings.suggestions.join('\n')}
-              placeholder="هر خط یک عبارت؛ اگر کاربر دقیقاً همین را جست‌وجو کند، مستقیم به مقاله می‌رود"
-              onChange={(event) => updateSettings({ suggestions: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean) })}
-              className={controlClassName}
-            />
-          </Field>
-
-          <Field label="توضیح کوتاه (description)" htmlFor="setting-description">
-            <textarea id="setting-description" rows={2} value={draft.settings.description} onChange={(event) => updateSettings({ description: event.target.value })} className={controlClassName} />
-          </Field>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="زمان مطالعه (دقیقه)" htmlFor="setting-reading">
-              <input id="setting-reading" type="number" min={1} value={draft.settings.readingTime} onChange={(event) => updateSettings({ readingTime: event.target.value })} className={controlClassName} />
-            </Field>
-            <Field label="زبان (lang)" htmlFor="setting-lang">
-              <select id="setting-lang" dir="ltr" value={draft.settings.lang} onChange={(event) => updateSettings({ lang: event.target.value })} className={controlClassName}>
-                <option value="">پیش‌فرض</option>
-                <option value="fa">فارسی (fa)</option>
-                <option value="en">English (en)</option>
-                <option value="ar">العربية (ar)</option>
-              </select>
-            </Field>
-            <Field label="جهت (dir)" htmlFor="setting-dir">
-              <select id="setting-dir" value={draft.settings.dir} onChange={(event) => updateSettings({ dir: event.target.value as ArticleSettings['dir'] })} className={controlClassName}>
-                <option value="">پیش‌فرض</option>
-                <option value="rtl">راست‌به‌چپ</option>
-                <option value="ltr">چپ‌به‌راست</option>
-              </select>
-            </Field>
-          </div>
-
-          <Field label="کاور (عکس کارت)" htmlFor="setting-cover" hint="فایل با نام cover کنار index.md در zip می‌رود و خودکار شناخته می‌شود.">
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                id="setting-cover"
-                dir="ltr"
-                value={draft.settings.cover}
-                placeholder="https://… (آدرس عکس کاور)"
-                onChange={(event) => updateSettings({ cover: event.target.value })}
-                className={`${controlClassName} max-w-md`}
-              />
-              <Button type="button" onClick={(event) => event.currentTarget.parentElement?.querySelector<HTMLInputElement>('input[type="file"]')?.click()}>
-                یا فایل از رایانه
-              </Button>
-              <input type="file" hidden accept="image/*" onChange={(event) => { chooseCover(event.target.files?.[0]); event.target.value = '' }} />
-              {coverName && (
-                <span className="inline-flex items-center gap-1 text-sm" dir="ltr">
-                  {coverName}
-                  <IconButton label="حذف فایل کاور" onClick={() => chooseCover(undefined)}><X aria-hidden="true" className="size-4" /></IconButton>
+                <span className="relative z-[1] grid size-10 place-items-center rounded-full border border-[var(--border-light)] bg-[var(--surface)] text-[var(--text-secondary)]" aria-hidden="true">
+                  <ArrowRight className={`size-4 rotate-90 transition-transform duration-150 motion-reduce:transition-none ${draft.optionalSettingsExpanded ? 'rotate-[270deg]' : ''}`} />
                 </span>
-              )}
-            </div>
-          </Field>
+              </button>
 
-          <Field label="کاور ویدیویی / جاسازی‌شده (coverEmbed)" htmlFor="setting-embed">
-            <input id="setting-embed" dir="ltr" value={draft.settings.coverEmbed} placeholder="https://youtu.be/…" onChange={(event) => updateSettings({ coverEmbed: event.target.value })} className={controlClassName} />
-          </Field>
+              <div
+                id="optional-article-settings"
+                ref={optionalSettingsRef}
+                aria-hidden={!draft.optionalSettingsExpanded}
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${draft.optionalSettingsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className="grid gap-5 border-t border-[var(--border-light)] p-4">
+                    <fieldset className="grid min-w-0 gap-4 border-0 p-0">
+                      <legend className="mb-1 text-sm font-bold">جست‌وجو و برچسب</legend>
+                      <Field label="برچسب‌ها" htmlFor="setting-tags" hint="یک برچسب بنویسید و Enter بزنید؛ پیشنهادها از برچسب‌های سایت می‌آیند.">
+                        <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] p-2">
+                          {draft.settings.tags.map((tag) => (
+                            <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-alt)] px-2 py-1 text-sm">
+                              {tag}
+                              <IconButton label={`حذف برچسب ${tag}`} onClick={() => updateSettings({ tags: draft.settings.tags.filter((item) => item !== tag) })} className="size-8 min-h-8">
+                                <X aria-hidden="true" className="size-3.5" />
+                              </IconButton>
+                            </span>
+                          ))}
+                          <input
+                            id="setting-tags"
+                            list="existing-article-tags"
+                            value={tagText}
+                            placeholder="برچسب را بنویسید و Enter بزنید"
+                            onChange={(event) => setTagText(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ',' || event.key === '،') {
+                                event.preventDefault()
+                                const tag = tagText.trim()
+                                if (tag && !draft.settings.tags.includes(tag)) updateSettings({ tags: [...draft.settings.tags, tag] })
+                                setTagText('')
+                              }
+                            }}
+                            className={`${controlClassName} min-w-40 flex-1 border-0 bg-transparent px-1 py-1`}
+                          />
+                          <datalist id="existing-article-tags">{existingTags.map((tag) => <option key={tag} value={tag} />)}</datalist>
+                        </div>
+                      </Field>
 
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={draft.settings.hidden} onChange={(event) => updateSettings({ hidden: event.target.checked })} className={checkboxClassName} />
-            مقاله در سایت منتشرشده نمایش داده نشود (<code dir="ltr">show: false</code>)
-          </label>
-          </details>
-        </section>
-        </Card>
+                      <Field label="پیشنهادهای جست‌وجو" htmlFor="setting-suggestions" hint={`${draft.settings.suggestions.length.toLocaleString('fa-IR')} عبارت`}>
+                        <textarea
+                          id="setting-suggestions"
+                          rows={4}
+                          value={draft.settings.suggestions.join('\n')}
+                          placeholder="هر خط یک عبارت پیشنهادی"
+                          onChange={(event) => updateSettings({ suggestions: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean) })}
+                          className={controlClassName}
+                        />
+                        <span className="text-xs text-[var(--text-secondary)]">{draft.settings.suggestions.length.toLocaleString('fa-IR')} خط</span>
+                      </Field>
+
+                      <Field label="توضیح" htmlFor="setting-description" hint={`${draft.settings.description.length.toLocaleString('fa-IR')} از ۱۶۰ نویسه`}>
+                        <textarea
+                          id="setting-description"
+                          rows={2}
+                          maxLength={160}
+                          value={draft.settings.description}
+                          onChange={(event) => updateSettings({ description: event.target.value })}
+                          className={controlClassName}
+                        />
+                        <span className="text-xs text-[var(--text-secondary)]">{draft.settings.description.length.toLocaleString('fa-IR')} / ۱۶۰</span>
+                      </Field>
+                    </fieldset>
+
+                    <fieldset className="grid min-w-0 gap-4 border-0 border-t border-[var(--border-light)] p-0 pt-4 sm:grid-cols-2">
+                      <legend className="mb-1 text-sm font-bold">زبان و جهت</legend>
+                      <Field label="زبان" htmlFor="setting-lang">
+                        <select
+                          id="setting-lang"
+                          dir="ltr"
+                          value={draft.settings.lang}
+                          onChange={(event) => {
+                            const lang = event.target.value as ArticleSettings['lang']
+                            updateSettings({ lang, dir: lang === 'fa' || lang === 'ar' ? 'rtl' : lang === 'en' ? 'ltr' : '' })
+                          }}
+                          className={controlClassName}
+                        >
+                          <option value="">پیش‌فرض (نوشته نشود)</option>
+                          <option value="fa">fa</option>
+                          <option value="en">en</option>
+                          <option value="ar">ar</option>
+                        </select>
+                      </Field>
+                      <Field label="جهت نوشتار" htmlFor="setting-dir" hint="پس از انتخاب زبان، جهت پیشنهادی به‌طور خودکار تنظیم می‌شود؛ می‌توانید تغییرش دهید.">
+                        <select id="setting-dir" value={draft.settings.dir} onChange={(event) => updateSettings({ dir: event.target.value as ArticleSettings['dir'] })} className={controlClassName}>
+                          <option value="">پیش‌فرض</option>
+                          <option value="rtl">راست‌به‌چپ</option>
+                          <option value="ltr">چپ‌به‌راست</option>
+                        </select>
+                      </Field>
+                    </fieldset>
+
+                    <fieldset className="grid min-w-0 gap-4 border-0 border-t border-[var(--border-light)] p-0 pt-4">
+                      <legend className="mb-1 text-sm font-bold">کاور</legend>
+                      <Field label="نشانی عکس کاور" htmlFor="setting-cover" hint="می‌توانید نشانی اینترنتی وارد کنید یا فایل تصویر انتخاب کنید.">
+                        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                          <input
+                            id="setting-cover"
+                            dir="ltr"
+                            value={draft.settings.cover}
+                            placeholder="https://…"
+                            onChange={(event) => updateSettings({ cover: event.target.value })}
+                            className={controlClassName}
+                          />
+                          <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--info)]">
+                            انتخاب فایل
+                            <input type="file" hidden accept="image/*" onChange={(event) => { chooseCover(event.target.files?.[0]); event.target.value = '' }} />
+                          </label>
+                        </div>
+                      </Field>
+                      {(coverName || draft.settings.cover) && (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <img
+                            src={coverName ? assets[coverName]?.url : draft.settings.cover}
+                            alt="پیش‌نمایش کاور"
+                            className="size-20 rounded-[var(--radius-md)] border border-[var(--border-light)] object-cover"
+                          />
+                          <span dir="ltr" className="min-w-0 break-all text-sm text-[var(--text-secondary)]">{coverName ?? draft.settings.cover}</span>
+                          {coverName && <IconButton label="حذف فایل کاور" onClick={() => chooseCover(undefined)}><X aria-hidden="true" className="size-4" /></IconButton>}
+                        </div>
+                      )}
+                      <Field label="نشانی ویدیوی کاور" htmlFor="setting-embed">
+                        <input id="setting-embed" dir="ltr" value={draft.settings.coverEmbed} placeholder="https://youtu.be/…" onChange={(event) => updateSettings({ coverEmbed: event.target.value })} className={controlClassName} />
+                      </Field>
+                    </fieldset>
+
+                    <fieldset className="grid min-w-0 gap-4 border-0 border-t border-[var(--border-light)] p-0 pt-4 sm:grid-cols-2">
+                      <legend className="mb-1 text-sm font-bold">انتشار</legend>
+                      <Field label="زمان مطالعه (دقیقه)" htmlFor="setting-reading">
+                        <input id="setting-reading" type="number" min={1} value={draft.settings.readingTime} onChange={(event) => updateSettings({ readingTime: event.target.value })} className={controlClassName} />
+                      </Field>
+                      <label className="flex min-h-11 items-center gap-2 text-sm">
+                        <input type="checkbox" checked={draft.settings.hidden} onChange={(event) => updateSettings({ hidden: event.target.checked })} className={checkboxClassName} />
+                        در فهرست منتشرشده نمایش داده نشود (<code dir="ltr">show: false</code>)
+                      </label>
+                    </fieldset>
+
+                    <div className="flex justify-start">
+                      <Button type="button" variant="ghost" onClick={() => update({ optionalSettingsExpanded: false })}>
+                        جمع کردن
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </Card>
         </div>
       )}
 
