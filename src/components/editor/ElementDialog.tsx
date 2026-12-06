@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { useMemo, useState, type ChangeEvent, type FormEvent, type MouseEvent } from 'react'
 import { Upload, X } from 'lucide-react'
 import { STICKERS, type EditorElement, type Field, type Values } from '../../lib/editorElements'
+import { Button, Field as FormField, IconButton, Modal } from './ui'
+import { checkboxClassName, controlClassName } from './ui.styles'
 
 export interface ArticleOption {
   /** `/media/slug` or `/books/slug`: what a link to the article starts with. */
@@ -9,14 +10,8 @@ export interface ArticleOption {
   title: string
 }
 
-const INPUT =
-  'w-full rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--info)]'
-const BUTTON =
-  'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-sm font-medium text-[var(--text)] hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]'
-
 type DialogAction = Extract<EditorElement['action'], { type: 'dialog' }>
 
-/** The «link» form has a `kind` choice: only the fields of the chosen kind are shown. */
 function isVisible(field: Field, values: Values, hasKind: boolean): boolean {
   if (!hasKind) return true
   if (field.name === 'url') return values.kind !== 'article'
@@ -30,10 +25,6 @@ function isRequired(field: Field, values: Values, hasKind: boolean): boolean {
   return Boolean(field.required)
 }
 
-/**
- * The form of an element that asks for something. Pictures, videos and sounds take an ADDRESS (typed) or a FILE (chosen
- * from the computer; `registerFile` keeps it for the zip and returns the `./name` to write in the text).
- */
 export function ElementDialog({
   element,
   initialText,
@@ -53,7 +44,6 @@ export function ElementDialog({
 }) {
   const action = element.action as DialogAction
   const hasKind = action.fields.some((field) => field.name === 'kind')
-  const dialogRef = useRef<HTMLDivElement>(null)
   const [values, setValues] = useState<Values>(() =>
     Object.fromEntries(
       action.fields.map((field) => [
@@ -66,22 +56,9 @@ export function ElementDialog({
   )
   const [error, setError] = useState('')
   const [emojiWarning, setEmojiWarning] = useState('')
-
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    dialogRef.current?.querySelector<HTMLElement>('input:not([type=file]), textarea, select, button')?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      previous?.focus()
-    }
-  }, [onClose])
+  const fields = useMemo(() => action.fields.filter((field) => isVisible(field, values, hasKind)), [action.fields, values, hasKind])
 
   const set = (name: string, value: string) => setValues((previous) => ({ ...previous, [name]: value }))
-  const fields = useMemo(() => action.fields.filter((field) => isVisible(field, values, hasKind)), [action.fields, values, hasKind])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -97,7 +74,7 @@ export function ElementDialog({
     const files = Array.from(event.target.files ?? [])
     event.target.value = ''
     if (files.length === 0) return
-    const names = files.map((file) => registerFile(file))
+    const names = files.map(registerFile)
     if (field.type === 'medias') set(field.name, [values[field.name]?.trim(), ...names].filter(Boolean).join('\n'))
     else set(field.name, names[0])
   }
@@ -106,34 +83,34 @@ export function ElementDialog({
     const files = Array.from(event.target.files ?? [])
     event.target.value = ''
     if (files.length === 0) return
-    if (files.some((file) => file.size > 300 * 1024)) {
-      setEmojiWarning('یکی از فایل‌ها بیشتر از ۳۰۰ کیلوبایت است؛ برای صفحه بهتر است فایل‌های سبک‌تر استفاده کنید.')
-    } else {
-      setEmojiWarning('')
-    }
-    const names = files.map((file) => registerFile(file))
-    set(field.name, [values[field.name]?.trim(), ...names].filter(Boolean).join('\n'))
+    setEmojiWarning(
+      files.some((file) => file.size > 300 * 1024)
+        ? 'یکی از فایل‌ها بیشتر از ۳۰۰ کیلوبایت است؛ برای صفحه بهتر است فایل‌های سبک‌تر استفاده کنید.'
+        : '',
+    )
+    set(field.name, [values[field.name]?.trim(), ...files.map(registerFile)].filter(Boolean).join('\n'))
+  }
+
+  function openFilePicker(event: MouseEvent<HTMLButtonElement>) {
+    event.currentTarget.parentElement?.querySelector<HTMLInputElement>('input[type="file"]')?.click()
   }
 
   function renderField(field: Field) {
     const value = values[field.name] ?? ''
     const id = `editor-field-${field.name}`
+    const required = isRequired(field, values, hasKind)
     if (field.type === 'checkbox') {
       return (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={value === 'true'} onChange={(event) => set(field.name, event.target.checked ? 'true' : '')} />
-          {field.label}
-        </label>
+        <FormField key={field.name} label={field.label} htmlFor={id} required={required}>
+          <input id={id} type="checkbox" checked={value === 'true'} onChange={(event) => set(field.name, event.target.checked ? 'true' : '')} className={checkboxClassName} />
+        </FormField>
       )
     }
+
     return (
-      <div className="grid gap-1">
-        <label htmlFor={id} className="text-sm font-medium">
-          {field.label}
-          {isRequired(field, values, hasKind) && <span className="text-[var(--danger)]"> *</span>}
-        </label>
+      <FormField key={field.name} label={field.label} htmlFor={id} hint={field.hint} required={required}>
         {field.type === 'textarea' && (
-          <textarea id={id} rows={4} value={value} placeholder={field.placeholder} onChange={(event) => set(field.name, event.target.value)} className={INPUT} />
+          <textarea id={id} rows={4} value={value} placeholder={field.placeholder} onChange={(event) => set(field.name, event.target.value)} className={controlClassName} />
         )}
         {(field.type === 'text' || field.type === 'number') && (
           <input
@@ -143,41 +120,33 @@ export function ElementDialog({
             value={value}
             placeholder={field.placeholder}
             onChange={(event) => set(field.name, event.target.value)}
-            className={INPUT}
+            className={controlClassName}
           />
         )}
         {field.type === 'select' && (
-          <select id={id} value={value} onChange={(event) => set(field.name, event.target.value)} className={INPUT}>
-            {field.options?.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
+          <select id={id} value={value} onChange={(event) => set(field.name, event.target.value)} className={controlClassName}>
+            {field.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
         )}
         {field.type === 'article' && (
-          <select id={id} value={value} onChange={(event) => set(field.name, event.target.value)} className={INPUT}>
+          <select id={id} value={value} onChange={(event) => set(field.name, event.target.value)} className={controlClassName}>
             <option value="">— انتخاب کنید —</option>
-            {articles.map((article) => (
-              <option key={article.path} value={article.path}>
-                {article.title}
-              </option>
-            ))}
+            {articles.map((article) => <option key={article.path} value={article.path}>{article.title}</option>)}
           </select>
         )}
         {field.type === 'emoji' && (
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={field.label}>
             {STICKERS.map((sticker) => (
-              <button
+              <Button
                 key={sticker}
                 type="button"
                 role="radio"
                 aria-checked={value === sticker}
                 onClick={() => set(field.name, sticker)}
-                className="size-11 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] text-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)] aria-checked:border-[var(--brand)] aria-checked:bg-[var(--surface-alt)]"
+                className="size-11 px-0 text-2xl aria-checked:border-[var(--brand)] aria-checked:bg-[var(--surface-alt)]"
               >
                 {sticker}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -185,15 +154,9 @@ export function ElementDialog({
           <div className="grid gap-3">
             <div className="flex flex-wrap gap-2" role="group" aria-label={field.label}>
               {STICKERS.map((sticker) => (
-                <button
-                  key={sticker}
-                  type="button"
-                  aria-label={`افزودن استیکر ${sticker}`}
-                  onClick={() => set(field.name, [...value.split('\n').filter(Boolean), sticker].join('\n'))}
-                  className="size-11 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] text-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]"
-                >
+                <Button key={sticker} type="button" aria-label={`افزودن استیکر ${sticker}`} onClick={() => set(field.name, [...value.split('\n').filter(Boolean), sticker].join('\n'))} className="size-11 px-0 text-2xl">
                   {sticker}
-                </button>
+                </Button>
               ))}
             </div>
             {value && (
@@ -201,103 +164,52 @@ export function ElementDialog({
                 {value.split('\n').map((sticker, index) => (
                   <span key={`${sticker}-${index}`} className="inline-flex items-center gap-1 rounded-full border border-[var(--border-light)] bg-[var(--surface-alt)] px-2 py-1 text-sm">
                     <span>{sticker.startsWith('./') ? sticker.slice(2) : sticker}</span>
-                    <button
-                      type="button"
-                      aria-label={`حذف استیکر شماره ${index + 1}`}
-                      onClick={() => set(field.name, value.split('\n').filter((_item, itemIndex) => itemIndex !== index).join('\n'))}
-                      className="rounded-full border-0 bg-transparent p-0.5 text-[var(--text-secondary)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
-                    >
+                    <IconButton label={`حذف استیکر شماره ${index + 1}`} onClick={() => set(field.name, value.split('\n').filter((_item, itemIndex) => itemIndex !== index).join('\n'))} className="size-8 min-h-8">
                       <X aria-hidden="true" className="size-3.5" />
-                    </button>
+                    </IconButton>
                   </span>
                 ))}
               </div>
             )}
-            <label className={`${BUTTON} w-fit`}>
-              <Upload aria-hidden="true" className="size-4" />
-              افزودن تصویر استیکر از رایانه
+            <div className="grid justify-items-start gap-2">
+              <Button type="button" icon={<Upload aria-hidden="true" className="size-4" />} onClick={openFilePicker}>
+                افزودن تصویر استیکر از رایانه
+              </Button>
               <input type="file" hidden multiple accept="image/svg+xml,image/png,image/jpeg,image/webp" onChange={(event) => chooseStickers(field, event)} />
-            </label>
+            </div>
             {emojiWarning && <p role="alert" className="m-0 text-xs text-[var(--danger)]">{emojiWarning}</p>}
           </div>
         )}
         {(field.type === 'media' || field.type === 'medias') && (
           <>
             {field.type === 'media' ? (
-              <input id={id} type="text" dir="ltr" value={value} placeholder="https://… یا یک فایل را از رایانه انتخاب کنید" onChange={(event) => set(field.name, event.target.value)} className={INPUT} />
+              <input id={id} type="text" dir="ltr" value={value} placeholder="https://… یا یک فایل را از رایانه انتخاب کنید" onChange={(event) => set(field.name, event.target.value)} className={controlClassName} />
             ) : (
-              <textarea id={id} dir="ltr" rows={4} value={value} placeholder={'هر خط یک آدرس (https://…)\nیا فایل‌هایی را از رایانه اضافه کنید'} onChange={(event) => set(field.name, event.target.value)} className={INPUT} />
+              <textarea id={id} dir="ltr" rows={4} value={value} placeholder={'هر خط یک آدرس (https://…)\nیا فایل‌هایی را از رایانه اضافه کنید'} onChange={(event) => set(field.name, event.target.value)} className={controlClassName} />
             )}
-            <label className={`${BUTTON} w-fit`}>
-              <Upload aria-hidden="true" className="size-4" />
-              {field.type === 'medias' ? 'افزودن فایل‌ها از رایانه' : 'انتخاب فایل از رایانه'}
+            <div className="grid justify-items-start gap-2">
+              <Button type="button" icon={<Upload aria-hidden="true" className="size-4" />} onClick={openFilePicker}>
+                {field.type === 'medias' ? 'افزودن فایل‌ها از رایانه' : 'انتخاب فایل از رایانه'}
+              </Button>
               <input type="file" hidden multiple={field.type === 'medias'} accept={field.accept} onChange={(event) => chooseFiles(field, event)} />
-            </label>
+            </div>
           </>
         )}
-        {field.hint && <span className="text-xs text-[var(--text-secondary)]">{field.hint}</span>}
-      </div>
+      </FormField>
     )
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" onClick={onClose} role="presentation">
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="element-dialog-title"
-        onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
-          if (event.key !== 'Tab') return
-          const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, [href], input:not([type="hidden"]), textarea, select, [tabindex]:not([tabindex="-1"])'))
-          if (focusable.length === 0) return
-          const first = focusable[0]
-          const last = focusable[focusable.length - 1]
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault()
-            last.focus()
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault()
-            first.focus()
-          }
-        }}
-        dir="rtl"
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-[var(--shadow-card)]"
-      >
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 id="element-dialog-title" className="m-0 text-base font-bold">
-            {element.label}
-            {element.hint && (
-              <span dir="ltr" className="ms-2 text-xs font-normal text-[var(--text-secondary)]">
-                {element.hint}
-              </span>
-            )}
-          </h2>
-          <button type="button" onClick={onClose} aria-label="بستن" className="cursor-pointer rounded-[var(--radius-sm)] border-0 bg-transparent p-1 hover:bg-[var(--surface-alt)]">
-            <X aria-hidden="true" className="size-5" />
-          </button>
+  return (
+    <Modal title={element.label} onClose={onClose} className="max-w-lg">
+      {element.hint && <p dir="ltr" className="mb-4 mt-0 text-xs text-[var(--text-secondary)]">{element.hint}</p>}
+      <form onSubmit={submit} className="grid gap-4">
+        {fields.map(renderField)}
+        {error && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="primary">افزودن به متن</Button>
+          <Button type="button" onClick={onClose}>لغو</Button>
         </div>
-        <form onSubmit={submit} className="grid gap-4">
-          {fields.map((field) => (
-            <div key={field.name}>{renderField(field)}</div>
-          ))}
-          {error && (
-            <p role="alert" className="m-0 text-sm text-[var(--danger)]">
-              {error}
-            </p>
-          )}
-          <div className="flex gap-2">
-            <button type="submit" className={`${BUTTON} border-[var(--brand)] bg-[var(--brand)] text-[var(--brand-contrast)] hover:bg-[var(--brand)]`}>
-              افزودن به متن
-            </button>
-            <button type="button" onClick={onClose} className={BUTTON}>
-              لغو
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>,
-    document.body,
+      </form>
+    </Modal>
   )
 }

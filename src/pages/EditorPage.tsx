@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, Copy, Download, Folder, FolderPlus, Lock, Pencil, Trash2, Upload, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, Copy, Download, FileText, Folder, FolderPlus, Lock, PenLine, Pencil, Settings2, Trash2, Upload, X } from 'lucide-react'
+import { ToastContainer, toast } from 'react-toastify'
 import { siteCollections, type CollectionId } from '../lib/collections'
 import {
   articleDirectory,
@@ -19,6 +19,8 @@ import {
 import { createZip } from '../lib/zip'
 import { MarkdownEditor } from '../components/editor/MarkdownEditor'
 import type { ArticleOption } from '../components/editor/ElementDialog'
+import { Badge, Button, Card, Field, IconButton, Kbd, Modal } from '../components/editor/ui'
+import { checkboxClassName, controlClassName } from '../components/editor/ui.styles'
 
 /** Everything typed so far; kept in the browser, so a reload does not lose the text (chosen files are not kept). */
 interface Draft {
@@ -37,6 +39,13 @@ interface Draft {
 const DRAFT_KEY = 'md-editor-draft'
 
 const STEP_TITLES = ['مسیر', 'تنظیمات', 'نوشتن', 'خروجی'] as const
+const STEP_HELPERS = [
+  'نوع محتوا و جای قرارگیری پوشهٔ مقاله را مشخص کنید.',
+  'عنوان را وارد کنید؛ اطلاعات تکمیلی را فقط در صورت نیاز باز کنید.',
+  'متن را بنویسید و نتیجه را در پیش‌نمایش ببینید.',
+  'ساختار خروجی را بررسی و فایل‌های مقاله را دریافت کنید.',
+] as const
+const STEP_ICONS = [Folder, Settings2, PenLine, Download] as const
 
 const initialDraft = (): Draft => ({ step: 1, collection: '', path: [], created: [], folder: '', settings: emptySettings(), body: '' })
 
@@ -52,17 +61,24 @@ function loadDraft(): Draft {
 
 const COLLECTION_LABELS: Record<CollectionId, string> = { media: 'مقاله', books: 'کتاب (books)' }
 
-const FIELD =
-  'w-full rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--info)]'
-const BUTTON =
-  'inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-alt)] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]'
-const PRIMARY = `${BUTTON} !border-[var(--brand)] !bg-[var(--brand)] !text-[var(--brand-contrast)]`
-const ICON_BUTTON =
-  'inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]'
-
 /** Replaces the folder `from` (`media/a/b`) by `to` in a list of such keys, for the folders inside it as well. */
 const renamePrefix = (keys: readonly string[], from: string, to: string): string[] =>
   keys.map((key) => (key === from ? to : key.startsWith(`${from}/`) ? `${to}${key.slice(from.length)}` : key))
+
+function EditorStepHeading({ step }: { step: Draft['step'] }) {
+  const StepIcon = STEP_ICONS[step - 1]
+  return (
+    <div data-step-heading tabIndex={-1} className="mb-6 flex scroll-mt-24 items-start gap-3 rounded-[var(--radius-md)] bg-[var(--surface-alt)] p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]">
+      <span className="grid size-11 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--surface)] text-[var(--brand)] shadow-[var(--shadow-card)]">
+        <StepIcon aria-hidden="true" className="size-5" />
+      </span>
+      <div className="min-w-0">
+        <h2 className="m-0 text-lg font-bold leading-7">{step.toLocaleString('fa-IR')}. {STEP_TITLES[step - 1]}</h2>
+        <p className="m-0 mt-1 text-sm leading-6 text-[var(--text-secondary)]">{STEP_HELPERS[step - 1]}</p>
+      </div>
+    </div>
+  )
+}
 
 export function EditorPage() {
   const [draft, setDraft] = useState<Draft>(loadDraft)
@@ -71,37 +87,66 @@ export function EditorPage() {
   const [tagText, setTagText] = useState('')
   const [assets, setAssets] = useState<Record<string, { file: File; url: string }>>({})
   const assetsRef = useRef(assets)
-  const [exportNote, setExportNote] = useState('')
   const [editPicker, setEditPicker] = useState(false)
   const [editNote, setEditNote] = useState('')
+  const [confirmStartOver, setConfirmStartOver] = useState(false)
+  const [savedAt, setSavedAt] = useState<number | null>(null)
+  const [toastTheme, setToastTheme] = useState<'light' | 'dark'>('light')
   const mdFileRef = useRef<HTMLInputElement>(null)
-  const editDialogRef = useRef<HTMLDivElement>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
+  const stepCardRef = useRef<HTMLDivElement>(null)
+  const initialStepRef = useRef(draft.step)
 
   useEffect(() => {
     document.title = 'ساخت مقالهٔ جدید (md)'
     if (new URLSearchParams(window.location.search).get('edit') === '1') setEditPicker(true)
+    const originalState = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
+    window.history.replaceState({ ...originalState, editorStep: Math.max(1, initialStepRef.current - 1) }, '', window.location.href)
+    window.history.pushState({ ...originalState, editorStep: initialStepRef.current }, '', window.location.href)
+    const onPopState = (event: PopStateEvent) => {
+      const step = event.state?.editorStep
+      if (Number.isInteger(step) && step >= 1 && step <= 4) {
+        setDraft((current) => ({ ...current, step }))
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
   useEffect(() => {
-    if (!editPicker) return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    editDialogRef.current?.querySelector<HTMLElement>('button')?.focus()
-    return () => previous?.focus()
-  }, [editPicker])
+    if (renaming?.key) {
+      renameInputRef.current?.focus()
+      renameInputRef.current?.select()
+    }
+  }, [renaming?.key])
 
   useEffect(() => {
-    renameInputRef.current?.focus()
-    renameInputRef.current?.select()
-  }, [renaming?.key])
+    if (draft.step === initialStepRef.current) return
+    const frame = window.requestAnimationFrame(() => {
+      const heading = stepCardRef.current?.querySelector<HTMLElement>('[data-step-heading]')
+      heading?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
+      const firstControl = stepCardRef.current?.querySelector<HTMLElement>('input:not([type="hidden"]):not([type="file"]), textarea, select, button:not([disabled])')
+      firstControl?.focus({ preventScroll: true })
+      initialStepRef.current = draft.step
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [draft.step])
 
   useEffect(() => {
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+      setSavedAt(Date.now())
     } catch {
-      // Private mode: the draft just is not kept.
+      toast.error('پیش‌نویس در این مرورگر ذخیره نشد.', { toastId: 'editor-storage-error' })
     }
   }, [draft])
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => setToastTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light'))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    setToastTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light')
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(
     () => () => {
@@ -112,6 +157,12 @@ export function EditorPage() {
 
   const update = (changes: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...changes }))
   const updateSettings = (changes: Partial<ArticleSettings>) => setDraft((previous) => ({ ...previous, settings: { ...previous.settings, ...changes } }))
+  const navigateStep = (step: Draft['step']) => {
+    if (step === draft.step) return
+    const currentState = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
+    window.history.pushState({ ...currentState, editorStep: step }, '', window.location.href)
+    update({ step })
+  }
 
   // ───────────── files that go next to index.md
   function putAsset(name: string, file: File) {
@@ -139,13 +190,13 @@ export function EditorPage() {
     const name = fileName?.replace(/\.md$/i, '')
     setDraft((previous) => ({
       ...previous,
-      step: 2,
       ...(destination
         ? { collection: destination.collection, path: destination.path, folder: destination.folder }
         : { folder: name && isValidSegment(normalizeSegment(name)) ? normalizeSegment(name) : previous.folder }),
       settings: parsed.settings,
       body: parsed.body,
     }))
+    navigateStep(2)
     setEditPicker(false)
     setEditNote('')
   }
@@ -231,6 +282,15 @@ export function EditorPage() {
   const overwrites = collection && folderValid ? articleExists(slugs, draft.path, draft.folder) : false
   const titleValid = draft.settings.title.trim().length > 0
   const canNext = draft.step === 1 ? Boolean(collection) && folderValid : draft.step === 2 ? titleValid : true
+  const nextReason = draft.step === 1
+    ? !collection
+      ? 'برای ادامه، نوع محتوا را انتخاب کنید.'
+      : !folderValid
+        ? 'برای ادامه، نام پوشهٔ مقاله را بنویسید.'
+        : ''
+    : draft.step === 2 && !titleValid
+      ? 'برای ادامه، عنوان را بنویسید.'
+      : ''
 
   // ───────────── the text, the zip
   const markdown = useMemo(() => buildMarkdown(draft.settings, draft.body), [draft.settings, draft.body])
@@ -250,10 +310,20 @@ export function EditorPage() {
     return [...referenced].filter((name) => !assets[name])
   }, [markdown, assets])
   const directory = collection ? articleDirectory({ collection, path: draft.path, folder: draft.folder }) : ''
+  const hasUnsavedContent = Boolean(draft.settings.title.trim() || draft.body.trim() || Object.keys(assets).length > 0)
+
+  useEffect(() => {
+    if (!hasUnsavedContent) return
+    const warnBeforeLeave = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warnBeforeLeave)
+    return () => window.removeEventListener('beforeunload', warnBeforeLeave)
+  }, [hasUnsavedContent])
 
   async function download() {
     if (!collection) return
-    setExportNote('')
     try {
       const files = await Promise.all(
         usedAssets.map(async (name) => ({ name, data: new Uint8Array(await assets[name].file.arrayBuffer()) })),
@@ -267,19 +337,19 @@ export function EditorPage() {
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-      setExportNote(`${zipFileName(draft.folder)} ساخته شد.`)
+      toast.success(`فایل ${zipFileName(draft.folder)} آمادهٔ دریافت است.`)
     } catch (error) {
       console.error('Making the zip failed:', error)
-      setExportNote('ساختن فایل zip با شکست مواجه شد. دلیلش در کنسول مرورگر نوشته شده است.')
+      toast.error('ساخت فایل zip انجام نشد.')
     }
   }
 
   async function copyMarkdown() {
     try {
       await navigator.clipboard.writeText(markdown)
-      setExportNote('متن index.md کپی شد.')
+      toast.success('متن فایل مقاله کپی شد.')
     } catch {
-      setExportNote('کپی ممکن نشد؛ متن را از کادر پایین کپی کنید.')
+      toast.error('کپی متن ممکن نشد؛ دسترسی کلیپ‌بورد را بررسی کنید.')
     }
   }
 
@@ -288,7 +358,15 @@ export function EditorPage() {
     assetsRef.current = {}
     setAssets({})
     setDraft(initialDraft())
-    setExportNote('')
+    try {
+      localStorage.removeItem(DRAFT_KEY)
+    } catch (error) {
+      console.error('Removing the editor draft failed:', error)
+      toast.error('پیش‌نویس قبلی از حافظهٔ مرورگر پاک نشد.')
+    }
+    setSavedAt(null)
+    setConfirmStartOver(false)
+    toast.info('پیش‌نویس تازه‌ای آغاز شد.')
   }
 
   const articles: ArticleOption[] = useMemo(
@@ -312,165 +390,162 @@ export function EditorPage() {
 
   // ───────────── the page
   return (
-    <section
-      dir="rtl"
-      onKeyDown={(event) => {
-        if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'n' && draft.step === 1) {
-          event.preventDefault()
-          addFolder()
-        }
-        if (event.key === 'F2') {
-          event.preventDefault()
-          const current = event.target instanceof HTMLElement ? event.target.closest('li') : null
-          const renameButton = current?.querySelector<HTMLButtonElement>('button[aria-label^="تغییر نام"]')
-          if (renameButton) {
-            renameButton.click()
-            return
+    <>
+      <main
+        dir="rtl"
+        onKeyDown={(event) => {
+          if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'n' && draft.step === 1) {
+            event.preventDefault()
+            addFolder()
           }
-          const input = event.currentTarget.querySelector<HTMLInputElement>('input[aria-label="نام پوشه"]')
-          if (input) {
-            input.focus()
-            input.select()
+          if (event.key === 'F2') {
+            event.preventDefault()
+            const current = event.target instanceof HTMLElement ? event.target.closest('li') : null
+            const renameButton = current?.querySelector<HTMLButtonElement>('button[aria-label^="تغییر نام"]')
+            if (renameButton) {
+              renameButton.click()
+              return
+            }
+            const input = event.currentTarget.querySelector<HTMLInputElement>('input[aria-label="نام پوشه"]')
+            input?.focus()
+            input?.select()
           }
-        }
-        if (event.key === 'Escape' && renaming) {
-          event.preventDefault()
-          setRenaming(null)
-          setRenameError('')
-        }
-      }}
-      className="mx-auto w-full max-w-5xl px-4 py-8 text-[var(--text)]"
-    >
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="m-0 text-2xl font-bold">ساخت مقالهٔ جدید (فایل md)</h1>
-          <p className="m-0 mt-1 text-sm text-[var(--text-secondary)]">
-            مسیر را انتخاب کنید، تنظیمات را بنویسید، متن را با دکمه‌ها بنویسید و یک فایل zip بگیرید که <code dir="ltr">content/…/index.md</code> داخلش است.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setEditPicker(true)} className={BUTTON} aria-label="ویرایش مقالهٔ موجود یا فایل md">
-            <Pencil aria-hidden="true" className="size-4" />
-            ویرایش مقاله
-          </button>
-          <Link to="/" className={BUTTON}>
-            بازگشت به سایت
-          </Link>
-        </div>
-      </header>
-
-      <ol className="m-0 mb-6 flex list-none flex-wrap gap-2 p-0" aria-label="مرحله‌ها">
-        {STEP_TITLES.map((title, index) => {
-          const number = (index + 1) as Draft['step']
-          const reachable = number <= draft.step || (number === 2 && canNext)
-          return (
-            <li key={title}>
-              <button
-                type="button"
-                disabled={!reachable}
-                aria-current={draft.step === number ? 'step' : undefined}
-                onClick={() => update({ step: number })}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-1.5 text-sm font-semibold text-[var(--text-secondary)] disabled:cursor-not-allowed disabled:opacity-50 aria-[current=step]:border-[var(--brand)] aria-[current=step]:bg-[var(--brand)] aria-[current=step]:text-[var(--brand-contrast)]"
-              >
-                <span className="grid size-5 place-items-center rounded-full bg-black/10 text-xs">{number.toLocaleString('fa-IR')}</span>
-                {title}
-              </button>
-            </li>
-          )
-        })}
-      </ol>
-
-      {editPicker && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="presentation" onMouseDown={() => setEditPicker(false)}>
-          <div
-            ref={editDialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="edit-article-dialog-title"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                setEditPicker(false)
-                return
-              }
-              if (event.key !== 'Tab') return
-              const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])'))
-              if (focusable.length === 0) return
-              const first = focusable[0]
-              const last = focusable[focusable.length - 1]
-              if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault()
-                last.focus()
-              } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault()
-                first.focus()
-              }
-            }}
-            dir="rtl"
-            onMouseDown={(event) => event.stopPropagation()}
-            className="grid max-h-[85vh] w-full max-w-2xl gap-4 overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-[var(--shadow-card)]"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="edit-article-dialog-title" className="m-0 text-lg font-bold">ویرایش مقالهٔ موجود</h2>
-              <button type="button" onClick={() => setEditPicker(false)} aria-label="بستن" className={ICON_BUTTON}><X aria-hidden="true" className="size-5" /></button>
+          if (event.key === 'Escape' && renaming) {
+            event.preventDefault()
+            setRenaming(null)
+            setRenameError('')
+          }
+        }}
+        className={`mx-auto w-full px-4 pb-8 pt-5 text-[var(--text)] sm:px-6 sm:pt-8 ${draft.step === 3 ? 'max-w-6xl' : 'max-w-4xl'}`}
+      >
+        <Card className="mb-5">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+            <div className="min-w-0">
+              <h1 className="m-0 text-xl font-extrabold leading-8 sm:text-2xl">ساخت و ویرایش مقاله</h1>
+              <p className="m-0 mt-1 truncate text-sm leading-6 text-[var(--text-secondary)]">
+                مسیر را انتخاب کنید، بنویسید و خروجی مقاله را دریافت کنید.
+              </p>
             </div>
-            <button
-              type="button"
-              className={BUTTON}
-              onClick={() => mdFileRef.current?.click()}
-            >
-              <Upload aria-hidden="true" className="size-4" />
-              انتخاب فایل md از رایانه
-            </button>
-            <input
-              ref={mdFileRef}
-              type="file"
-              hidden
-              accept=".md,text/markdown,text/plain"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                event.target.value = ''
-                if (file) void importMarkdownFile(file)
-              }}
-            />
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {savedAt ? (
+                <Badge tone="success">
+                  پیش‌نویس ذخیره شد · {new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(savedAt)}
+                </Badge>
+              ) : (
+                <Badge>در انتظار ذخیره</Badge>
+              )}
+              <Button type="button" variant="secondary" size="sm" icon={<Pencil aria-hidden="true" className="size-4" />} onClick={() => setEditPicker(true)}>
+                ویرایش مقاله
+              </Button>
+              <Button type="button" variant="ghost" size="sm" icon={<Trash2 aria-hidden="true" className="size-4" />} onClick={() => setConfirmStartOver(true)}>
+                شروع از نو
+              </Button>
+              <Button to="/" size="sm">بازگشت به سایت</Button>
+            </div>
+          </div>
+        </Card>
+
+        <nav aria-label="مراحل ساخت مقاله" className="mb-5">
+          <div className="hidden items-center sm:flex">
+            {STEP_TITLES.map((title, index) => {
+              const step = (index + 1) as Draft['step']
+              const reachable = step <= draft.step || (step === draft.step + 1 && canNext)
+              const done = step < draft.step
+              const current = step === draft.step
+              return (
+                <div key={title} className="flex min-w-0 flex-1 items-center last:flex-none">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={!reachable || current}
+                    aria-current={current ? 'step' : undefined}
+                    onClick={() => navigateStep(step)}
+                    className="flex min-w-0 flex-col gap-1 px-2 py-1"
+                  >
+                    <span className={`grid size-10 place-items-center rounded-full border-2 text-sm font-bold ${done ? 'border-[var(--brand)] bg-[var(--brand)] text-[var(--brand-contrast)]' : current ? 'border-[var(--brand)] bg-[var(--surface)] text-[var(--brand)]' : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)]'}`}>
+                      {done ? <Check aria-hidden="true" className="size-5" /> : (step).toLocaleString('fa-IR')}
+                    </span>
+                    <span className={`whitespace-nowrap text-xs ${current ? 'font-bold text-[var(--text)]' : 'text-[var(--text-secondary)]'}`}>{title}</span>
+                  </Button>
+                  {index < STEP_TITLES.length - 1 && (
+                    <span aria-hidden="true" className={`mx-2 h-0.5 min-w-5 flex-1 rounded-full ${done ? 'bg-[var(--brand)]' : 'bg-[var(--border-strong)]'}`} />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <Card className="sm:hidden">
+            <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+              <span>مرحلهٔ {draft.step.toLocaleString('fa-IR')} از ۴ — {STEP_TITLES[draft.step - 1]}</span>
+              <span className="text-xs text-[var(--text-secondary)]">{Math.round((draft.step / 4) * 100).toLocaleString('fa-IR')}٪</span>
+            </div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-alt)]" role="progressbar" aria-label="پیشرفت مراحل" aria-valuemin={1} aria-valuemax={4} aria-valuenow={draft.step}>
+              <span className="block h-full rounded-full bg-[var(--brand)] transition-[width] duration-150 motion-reduce:transition-none" style={{ width: `${draft.step * 25}%` }} />
+            </div>
+          </Card>
+        </nav>
+
+        <Modal title="ویرایش مقالهٔ موجود" open={editPicker} onClose={() => setEditPicker(false)} className="max-w-2xl">
+          <div className="grid gap-4">
+            <div>
+              <Button type="button" icon={<Upload aria-hidden="true" className="size-4" />} onClick={() => mdFileRef.current?.click()}>
+                انتخاب فایل md از رایانه
+              </Button>
+              <input
+                ref={mdFileRef}
+                type="file"
+                hidden
+                accept=".md,text/markdown,text/plain"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ''
+                  if (file) void importMarkdownFile(file)
+                }}
+              />
+            </div>
             <p className="m-0 text-sm text-[var(--text-secondary)]">یا یک مقالهٔ فعلی را انتخاب کنید:</p>
-            <div className="grid max-h-64 gap-1 overflow-y-auto">
+            <div className="grid max-h-64 gap-2 overflow-y-auto">
               {articles.map((article) => (
-                <button key={article.path} type="button" onClick={() => void openExistingArticle(article)} className="flex min-w-0 items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] px-3 py-2 text-start text-sm hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]">
+                <Button key={article.path} type="button" variant="secondary" onClick={() => void openExistingArticle(article)} className="min-w-0 justify-between text-start">
                   <span className="min-w-0 truncate">{article.title}</span>
                   <span dir="ltr" className="max-w-[45%] break-all text-xs text-[var(--text-secondary)]">{article.path}</span>
-                </button>
+                </Button>
               ))}
+              {articles.length === 0 && (
+                <div className="grid justify-items-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] p-6 text-center">
+                  <FileText aria-hidden="true" className="size-8 text-[var(--text-secondary)]" />
+                  <p className="m-0 text-sm text-[var(--text-secondary)]">مقاله‌ای برای انتخاب پیدا نشد؛ فایل md را از رایانه بارگذاری کنید.</p>
+                </div>
+              )}
             </div>
             {editNote && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{editNote}</p>}
           </div>
-        </div>
-      )}
+        </Modal>
 
       {/* ───────── 1. the path */}
       {draft.step === 1 && (
-        <div className="grid gap-6">
-          <section aria-labelledby="path-title" className="grid gap-3">
-            <h2 id="path-title" className="m-0 text-lg font-bold">
-              ۱. مسیر
-            </h2>
+        <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
+          <Card className="grid gap-6">
+            <EditorStepHeading step={1} />
+            <section aria-label="انتخاب مسیر محتوا" className="grid gap-3">
             <nav aria-label="مسیر انتخاب‌شده" dir="ltr" className="flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--surface-alt)] px-3 py-2 text-sm">
-              <button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-[var(--info)]" onClick={() => update({ collection: '', path: [] })}>
+              <Button type="button" variant="ghost" size="sm" className="min-h-8 px-1 text-[var(--info)]" onClick={() => update({ collection: '', path: [] })}>
                 content
-              </button>
+              </Button>
               {collection && (
                 <>
                   <span>/</span>
-                  <button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-[var(--info)]" onClick={() => goTo(0)}>
+                  <Button type="button" variant="ghost" size="sm" className="min-h-8 px-1 text-[var(--info)]" onClick={() => goTo(0)}>
                     {collection}
-                  </button>
+                  </Button>
                 </>
               )}
               {draft.path.map((segment, index) => (
                 <span key={`${segment}-${index}`} className="flex items-center gap-1">
                   <span>/</span>
-                  <button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-[var(--info)]" onClick={() => goTo(index + 1)}>
+                  <Button type="button" variant="ghost" size="sm" className="min-h-8 px-1 text-[var(--info)]" onClick={() => goTo(index + 1)}>
                     {segment}
-                  </button>
+                  </Button>
                 </span>
               ))}
             </nav>
@@ -478,10 +553,10 @@ export function EditorPage() {
             {!collection ? (
               <div className="grid gap-2 sm:grid-cols-2">
                 {(['media', 'books'] as const).map((id) => (
-                  <button key={id} type="button" onClick={() => update({ collection: id, path: [] })} className={`${BUTTON} justify-start py-4`}>
-                    <Folder aria-hidden="true" className="size-5 text-[var(--brand)]" />
+                  <Button key={id} type="button" variant="secondary" size="lg" onClick={() => update({ collection: id, path: [] })} className="min-h-16 justify-start">
+                    {id === 'media' ? <FileText aria-hidden="true" className="size-5 text-[var(--brand)]" /> : <BookOpen aria-hidden="true" className="size-5 text-[var(--brand)]" />}
                     {COLLECTION_LABELS[id]}
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : (
@@ -521,35 +596,28 @@ export function EditorPage() {
                                   setRenameError('')
                                 }
                               }}
-                              className={`${FIELD} max-w-xs`}
+                              className={`${controlClassName} max-w-xs`}
                             />
-                            <button type="submit" className={ICON_BUTTON} aria-label="ذخیرهٔ نام">
-                              <Check aria-hidden="true" className="size-4" />
-                            </button>
-                            <button type="button" className={ICON_BUTTON} aria-label="لغو" onClick={() => { setRenaming(null); setRenameError('') }}>
-                              <X aria-hidden="true" className="size-4" />
-                            </button>
+                            <IconButton type="submit" label="ذخیرهٔ نام"><Check aria-hidden="true" className="size-4" /></IconButton>
+                            <IconButton label="لغو تغییر نام" onClick={() => { setRenaming(null); setRenameError('') }}><X aria-hidden="true" className="size-4" /></IconButton>
                             {renameError && <span role="alert" className="text-xs text-[var(--danger)]">{renameError}</span>}
                           </form>
                         ) : (
                           <>
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
                               dir="ltr"
                               onClick={() => update({ path: [...draft.path, name] })}
-                              className="flex-1 cursor-pointer border-0 bg-transparent px-1 py-1.5 text-start text-sm font-medium text-[var(--text)]"
+                              className="min-w-0 flex-1 justify-start text-start"
                             >
                               {name}
-                              {isNew && <span className="ms-2 rounded bg-[var(--surface-alt)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--brand)]">جدید</span>}
-                            </button>
+                              {isNew && <Badge tone="success" className="ms-2">جدید</Badge>}
+                            </Button>
                             {isNew ? (
                               <>
-                                <button type="button" className={ICON_BUTTON} aria-label={`تغییر نام ${name}`} title="تغییر نام" onClick={() => { setRenaming({ key, value: name }); setRenameError('') }}>
-                                  <Pencil aria-hidden="true" className="size-4" />
-                                </button>
-                                <button type="button" className={ICON_BUTTON} aria-label={`حذف ${name}`} title="حذف" onClick={() => removeFolder(name)}>
-                                  <Trash2 aria-hidden="true" className="size-4" />
-                                </button>
+                                <IconButton label={`تغییر نام ${name}`} onClick={() => { setRenaming({ key, value: name }); setRenameError('') }}><Pencil aria-hidden="true" className="size-4" /></IconButton>
+                                <IconButton label={`حذف ${name}`} onClick={() => removeFolder(name)}><Trash2 aria-hidden="true" className="size-4" /></IconButton>
                               </>
                             ) : (
                               <span title="این پوشه از قبل در پروژه هست" className="px-2 text-[var(--text-secondary)]">
@@ -563,12 +631,11 @@ export function EditorPage() {
                   })}
                 </ul>
                 <div>
-                  <button type="button" className={BUTTON} onClick={addFolder}>
-                    <FolderPlus aria-hidden="true" className="size-4" />
+                  <Button type="button" icon={<FolderPlus aria-hidden="true" className="size-4" />} onClick={addFolder}>
                     ایجاد پوشهٔ والد
-                  </button>
+                  </Button>
                   <p className="m-0 mt-2 text-xs text-[var(--text-secondary)]">
-                    این پوشه برای دسته‌بندی مقاله است؛ پوشهٔ خود مقاله را در بخش جداگانهٔ پایین وارد کنید. میانبرها: Ctrl+Shift+N برای پوشهٔ تازه و F2 برای تغییر نام.
+                    این پوشه برای دسته‌بندی مقاله است؛ پوشهٔ خود مقاله را در بخش جداگانهٔ پایین وارد کنید.                     میانبرها: <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd> + <Kbd>N</Kbd> برای پوشهٔ تازه و <Kbd>F2</Kbd> برای تغییر نام.
                   </p>
                 </div>
               </>
@@ -583,16 +650,23 @@ export function EditorPage() {
               <p className="m-0 text-sm text-[var(--text-secondary)]">
                 فایل <code dir="ltr">index.md</code> داخل این پوشه می‌رود، و آدرس مقاله و نام فایل zip هم همین است (فقط a-z، ۰-۹، - و _).
               </p>
-              <input
-                dir="ltr"
-                value={draft.folder}
-                placeholder="my-article"
-                aria-label="نام پوشهٔ مقاله"
-                onChange={(event) => update({ folder: event.target.value.replace(/ /g, '-') })}
-                onBlur={() => update({ folder: normalizeSegment(draft.folder) })}
-                className={`${FIELD} max-w-sm`}
-              />
-              {draft.folder && !folderValid && <p role="alert" className="m-0 text-sm text-[var(--danger)]">نام فقط می‌تواند حرف‌های انگلیسی کوچک، عدد، - و _ باشد.</p>}
+              <Field label="نام پوشهٔ مقاله" htmlFor="article-folder" required error={draft.folder && !folderValid ? 'نام فقط می‌تواند حرف‌های انگلیسی کوچک، عدد، - و _ باشد.' : undefined}>
+                <input
+                  id="article-folder"
+                  dir="ltr"
+                  value={draft.folder}
+                  placeholder="my-article"
+                  onChange={(event) => update({ folder: event.target.value.replace(/ /g, '-') })}
+                  onBlur={() => update({ folder: normalizeSegment(draft.folder) })}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && canNext) {
+                      event.preventDefault()
+                      navigateStep(2)
+                    }
+                  }}
+                  className={`${controlClassName} max-w-sm`}
+                />
+              </Field>
               {overwrites && <p role="alert" className="m-0 text-sm text-[var(--danger)]">مقاله‌ای با همین آدرس از قبل هست؛ با باز کردن این zip روی پروژه، جایگزین آن می‌شود.</p>}
               {folderValid && (
                 <p dir="ltr" className="m-0 text-sm text-[var(--text-secondary)]">
@@ -601,22 +675,36 @@ export function EditorPage() {
               )}
             </section>
           )}
+          </Card>
         </div>
       )}
 
       {/* ───────── 2. settings */}
       {draft.step === 2 && (
-        <section aria-labelledby="settings-title" className="grid gap-5">
-          <h2 id="settings-title" className="m-0 text-lg font-bold">
-            ۲. تنظیمات
-          </h2>
-          <div className="grid gap-1">
-            <label htmlFor="setting-title" className="text-sm font-semibold">
-              اسم مقاله (عنوان) <span className="text-[var(--danger)]">*</span>
-            </label>
-            <input id="setting-title" value={draft.settings.title} onChange={(event) => updateSettings({ title: event.target.value })} className={FIELD} />
-            {!titleValid && <span className="text-xs text-[var(--text-secondary)]">فقط این یکی واجب است؛ بقیه اختیاری‌اند. عنوان اولین خط <code dir="ltr">#</code> مقاله می‌شود.</span>}
-          </div>
+        <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
+        <Card className="grid gap-5">
+        <EditorStepHeading step={2} />
+        <section aria-label="تنظیمات مقاله" className="grid gap-5">
+          <Field
+            label="نام مقاله (عنوان)"
+            htmlFor="setting-title"
+            required
+            error={!titleValid ? 'برای ادامه، عنوان مقاله را بنویسید.' : undefined}
+            hint={<>عنوان اولین خط <code dir="ltr">#</code> مقاله می‌شود. فقط این مورد اجباری است.</>}
+          >
+            <input
+              id="setting-title"
+              value={draft.settings.title}
+              onChange={(event) => updateSettings({ title: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && titleValid) {
+                  event.preventDefault()
+                  navigateStep(3)
+                }
+              }}
+              className={controlClassName}
+            />
+          </Field>
 
           <details className="grid gap-4 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3">
             <summary className="cursor-pointer text-sm font-semibold">تنظیمات بیشتر و اختیاری</summary>
@@ -630,9 +718,9 @@ export function EditorPage() {
               {draft.settings.tags.map((tag) => (
                 <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-alt)] px-3 py-1 text-sm">
                   {tag}
-                  <button type="button" aria-label={`حذف ${tag}`} className="cursor-pointer border-0 bg-transparent p-0" onClick={() => updateSettings({ tags: draft.settings.tags.filter((item) => item !== tag) })}>
+                  <IconButton label={`حذف برچسب ${tag}`} onClick={() => updateSettings({ tags: draft.settings.tags.filter((item) => item !== tag) })} className="size-8 min-h-8">
                     <X aria-hidden="true" className="size-3.5" />
-                  </button>
+                  </IconButton>
                 </span>
               ))}
               <input
@@ -648,111 +736,102 @@ export function EditorPage() {
                     setTagText('')
                   }
                 }}
-                className="min-w-48 flex-1 border-0 bg-transparent px-1 py-1 text-sm text-[var(--text)] outline-none"
+                className={`${controlClassName} min-w-48 flex-1 border-0 bg-transparent px-1 py-1`}
               />
             </div>
           </div>
 
-          <div className="grid gap-1">
-            <label htmlFor="setting-suggestions" className="text-sm font-semibold">پیشنهادهای جست‌وجو (suggestions)</label>
+          <Field label="پیشنهادهای جست‌وجو (suggestions)" htmlFor="setting-suggestions" hint="هر خط یک عبارت؛ برای رسیدن مستقیم به مقاله، متن دقیق عبارت را وارد کنید.">
             <textarea
               id="setting-suggestions"
               rows={4}
               value={draft.settings.suggestions.join('\n')}
               placeholder="هر خط یک عبارت؛ اگر کاربر دقیقاً همین را جست‌وجو کند، مستقیم به مقاله می‌رود"
               onChange={(event) => updateSettings({ suggestions: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean) })}
-              className={FIELD}
+              className={controlClassName}
             />
-          </div>
+          </Field>
 
-          <div className="grid gap-1">
-            <label htmlFor="setting-description" className="text-sm font-semibold">توضیح کوتاه (description)</label>
-            <textarea id="setting-description" rows={2} value={draft.settings.description} onChange={(event) => updateSettings({ description: event.target.value })} className={FIELD} />
-          </div>
+          <Field label="توضیح کوتاه (description)" htmlFor="setting-description">
+            <textarea id="setting-description" rows={2} value={draft.settings.description} onChange={(event) => updateSettings({ description: event.target.value })} className={controlClassName} />
+          </Field>
 
           <div className="grid gap-4 sm:grid-cols-3">
-            <div className="grid gap-1">
-              <label htmlFor="setting-reading" className="text-sm font-semibold">زمان مطالعه (دقیقه)</label>
-              <input id="setting-reading" type="number" min={1} value={draft.settings.readingTime} onChange={(event) => updateSettings({ readingTime: event.target.value })} className={FIELD} />
-            </div>
-            <div className="grid gap-1">
-              <label htmlFor="setting-lang" className="text-sm font-semibold">زبان (lang)</label>
-              <select id="setting-lang" dir="ltr" value={draft.settings.lang} onChange={(event) => updateSettings({ lang: event.target.value })} className={FIELD}>
+            <Field label="زمان مطالعه (دقیقه)" htmlFor="setting-reading">
+              <input id="setting-reading" type="number" min={1} value={draft.settings.readingTime} onChange={(event) => updateSettings({ readingTime: event.target.value })} className={controlClassName} />
+            </Field>
+            <Field label="زبان (lang)" htmlFor="setting-lang">
+              <select id="setting-lang" dir="ltr" value={draft.settings.lang} onChange={(event) => updateSettings({ lang: event.target.value })} className={controlClassName}>
                 <option value="">پیش‌فرض</option>
                 <option value="fa">فارسی (fa)</option>
                 <option value="en">English (en)</option>
                 <option value="ar">العربية (ar)</option>
               </select>
-            </div>
-            <div className="grid gap-1">
-              <label htmlFor="setting-dir" className="text-sm font-semibold">جهت (dir)</label>
-              <select id="setting-dir" value={draft.settings.dir} onChange={(event) => updateSettings({ dir: event.target.value as ArticleSettings['dir'] })} className={FIELD}>
+            </Field>
+            <Field label="جهت (dir)" htmlFor="setting-dir">
+              <select id="setting-dir" value={draft.settings.dir} onChange={(event) => updateSettings({ dir: event.target.value as ArticleSettings['dir'] })} className={controlClassName}>
                 <option value="">پیش‌فرض</option>
                 <option value="rtl">راست‌به‌چپ</option>
                 <option value="ltr">چپ‌به‌راست</option>
               </select>
-            </div>
+            </Field>
           </div>
 
-          <div className="grid gap-1">
-            <span className="text-sm font-semibold">کاور (عکس کارت)</span>
+          <Field label="کاور (عکس کارت)" htmlFor="setting-cover" hint="فایل با نام cover کنار index.md در zip می‌رود و خودکار شناخته می‌شود.">
             <div className="flex flex-wrap items-center gap-2">
               <input
-                aria-label="آدرس عکس کاور"
+                id="setting-cover"
                 dir="ltr"
                 value={draft.settings.cover}
                 placeholder="https://… (آدرس عکس کاور)"
                 onChange={(event) => updateSettings({ cover: event.target.value })}
-                className={`${FIELD} max-w-md`}
+                className={`${controlClassName} max-w-md`}
               />
-              <label className={BUTTON}>
+              <Button type="button" onClick={(event) => event.currentTarget.parentElement?.querySelector<HTMLInputElement>('input[type="file"]')?.click()}>
                 یا فایل از رایانه
-                <input type="file" hidden accept="image/*" onChange={(event) => { chooseCover(event.target.files?.[0]); event.target.value = '' }} />
-              </label>
+              </Button>
+              <input type="file" hidden accept="image/*" onChange={(event) => { chooseCover(event.target.files?.[0]); event.target.value = '' }} />
               {coverName && (
                 <span className="inline-flex items-center gap-1 text-sm" dir="ltr">
                   {coverName}
-                  <button type="button" aria-label="حذف فایل کاور" className={ICON_BUTTON} onClick={() => chooseCover(undefined)}>
-                    <X aria-hidden="true" className="size-4" />
-                  </button>
+                  <IconButton label="حذف فایل کاور" onClick={() => chooseCover(undefined)}><X aria-hidden="true" className="size-4" /></IconButton>
                 </span>
               )}
             </div>
-            <span className="text-xs text-[var(--text-secondary)]">فایل، با نام cover کنار index.md در zip می‌رود و خودکار شناخته می‌شود.</span>
-          </div>
+          </Field>
 
-          <div className="grid gap-1">
-            <label htmlFor="setting-embed" className="text-sm font-semibold">کاور ویدیویی / جاسازی‌شده (coverEmbed)</label>
-            <input id="setting-embed" dir="ltr" value={draft.settings.coverEmbed} placeholder="https://youtu.be/…" onChange={(event) => updateSettings({ coverEmbed: event.target.value })} className={FIELD} />
-          </div>
+          <Field label="کاور ویدیویی / جاسازی‌شده (coverEmbed)" htmlFor="setting-embed">
+            <input id="setting-embed" dir="ltr" value={draft.settings.coverEmbed} placeholder="https://youtu.be/…" onChange={(event) => updateSettings({ coverEmbed: event.target.value })} className={controlClassName} />
+          </Field>
 
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={draft.settings.hidden} onChange={(event) => updateSettings({ hidden: event.target.checked })} />
+            <input type="checkbox" checked={draft.settings.hidden} onChange={(event) => updateSettings({ hidden: event.target.checked })} className={checkboxClassName} />
             مقاله در سایت منتشرشده نمایش داده نشود (<code dir="ltr">show: false</code>)
           </label>
           </details>
         </section>
+        </Card>
+        </div>
       )}
 
       {/* ───────── 3. writing */}
       {draft.step === 3 && (
-        <section aria-labelledby="write-title" className="grid gap-3">
-          <h2 id="write-title" className="m-0 text-lg font-bold">
-            ۳. نوشتن
-          </h2>
-          <p className="m-0 text-sm text-[var(--text-secondary)]">
-            متن ساده بنویسید و برای هر المنت از دکمه‌های بالا استفاده کنید. عکس، ویدیو و صدا هم آدرس می‌گیرند هم فایل از رایانه (فایل کنار index.md در zip می‌رود).
-          </p>
-          <MarkdownEditor value={draft.body} onChange={(body) => update({ body })} previewValue={previewBody} articles={articles} registerFile={registerFile} />
-        </section>
+        <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
+          <Card className="grid gap-5">
+            <EditorStepHeading step={3} />
+            <p className="m-0 text-sm leading-6 text-[var(--text-secondary)]">
+              برای شروع، متن را در کادر بنویسید یا از دکمه‌های بالای آن کمک بگیرید. پیش‌نمایش کنار کادر نمایش داده می‌شود.
+            </p>
+            <MarkdownEditor value={draft.body} onChange={(body) => update({ body })} previewValue={previewBody} articles={articles} registerFile={registerFile} />
+          </Card>
+        </div>
       )}
 
       {/* ───────── 4. export */}
       {draft.step === 4 && collection && (
-        <section aria-labelledby="export-title" className="grid gap-4">
-          <h2 id="export-title" className="m-0 text-lg font-bold">
-            ۴. خروجی
-          </h2>
+        <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
+        <Card className="grid gap-4">
+          <EditorStepHeading step={4} />
           {!titleValid && <p role="alert" className="m-0 text-sm text-[var(--danger)]">عنوان مقاله خالی است؛ در مرحلهٔ «تنظیمات» آن را بنویسید.</p>}
           {missingFiles.length > 0 && (
             <p role="alert" className="m-0 text-sm text-[var(--danger)]">
@@ -764,38 +843,56 @@ export function EditorPage() {
           </p>
           <pre dir="ltr" className="m-0 overflow-auto rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-4 text-sm leading-7">{tree}</pre>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={PRIMARY} onClick={() => void download()} disabled={!titleValid}>
-              <Download aria-hidden="true" className="size-4" />
+            <Button type="button" variant="primary" icon={<Download aria-hidden="true" className="size-4" />} onClick={() => void download()} disabled={!titleValid}>
               دانلود {zipFileName(draft.folder)}
-            </button>
-            <button type="button" className={BUTTON} onClick={() => void copyMarkdown()}>
-              <Copy aria-hidden="true" className="size-4" />
+            </Button>
+            <Button type="button" icon={<Copy aria-hidden="true" className="size-4" />} onClick={() => void copyMarkdown()}>
               کپی متن index.md
-            </button>
-            <button type="button" className={BUTTON} onClick={startOver}>
-              شروع یک مقالهٔ دیگر
-            </button>
-            {exportNote && <span role="status" className="text-sm text-[var(--text-secondary)]">{exportNote}</span>}
+            </Button>
           </div>
           <details>
             <summary className="cursor-pointer text-sm font-semibold">دیدن متن index.md</summary>
             <pre dir="auto" className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-4 text-sm leading-7">{markdown}</pre>
           </details>
-        </section>
+        </Card>
+        </div>
       )}
 
-      <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-light)] pt-4">
-        <button type="button" className={BUTTON} disabled={draft.step === 1} onClick={() => update({ step: (draft.step - 1) as Draft['step'] })}>
-          <ArrowRight aria-hidden="true" className="size-4" />
-          مرحلهٔ قبل
-        </button>
-        {draft.step < 4 && (
-          <button type="button" className={PRIMARY} disabled={!canNext} onClick={() => update({ step: (draft.step + 1) as Draft['step'] })}>
-            مرحلهٔ بعد
-            <ArrowLeft aria-hidden="true" className="size-4" />
-          </button>
-        )}
+      <footer className="sticky bottom-0 z-30 -mx-4 mt-6 border-t border-[var(--border-light)] bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] px-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <Button type="button" icon={<ArrowRight aria-hidden="true" className="size-4" />} onClick={() => window.history.back()} disabled={draft.step === 1}>
+            مرحلهٔ قبل
+          </Button>
+          {draft.step < 4 ? (
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
+              {!canNext && <p role="status" className="m-0 text-sm text-[var(--danger)]">{nextReason}</p>}
+              <Button type="button" variant="primary" icon={<ArrowLeft aria-hidden="true" className="size-4" />} iconPosition="end" disabled={!canNext} onClick={() => navigateStep((draft.step + 1) as Draft['step'])}>
+                مرحلهٔ بعد
+              </Button>
+            </div>
+          ) : (
+            <Button type="button" variant="secondary" icon={<Trash2 aria-hidden="true" className="size-4" />} onClick={() => setConfirmStartOver(true)}>
+              شروع از نو
+            </Button>
+          )}
+        </div>
       </footer>
-    </section>
+
+      <Modal
+        title="شروع پیش‌نویس تازه"
+        open={confirmStartOver}
+        onClose={() => setConfirmStartOver(false)}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="danger" onClick={startOver}>بله، شروع از نو</Button>
+            <Button type="button" onClick={() => setConfirmStartOver(false)}>انصراف</Button>
+          </div>
+        }
+      >
+        <p className="m-0 text-sm leading-6 text-[var(--text-secondary)]">عنوان، متن و فایل‌های انتخاب‌شده پاک می‌شوند. این کار قابل بازگشت نیست.</p>
+      </Modal>
+      <ToastContainer rtl position="bottom-center" theme={toastTheme} />
+    </main>
+    </>
   )
 }

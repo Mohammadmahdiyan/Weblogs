@@ -22,6 +22,21 @@
   animation: lightbox-enter 180ms ease-out both;
 }
 
+@keyframes editor-step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.editor-step-enter {
+  animation: editor-step-enter 140ms ease-out both;
+}
+
 /* Route-level loading screen (theme aware, CSS only) */
 @keyframes loader-spin {
   to {
@@ -69,6 +84,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .lightbox-enter {
+    animation: none;
+  }
+  .editor-step-enter {
     animation: none;
   }
   .loader-ring {

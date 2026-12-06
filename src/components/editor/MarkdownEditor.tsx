@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { Clipboard, Copy, Link2, Quote, Scissors, X } from 'lucide-react'
+import { useMemo, useRef, useState, type MouseEvent } from 'react'
+import { Clipboard, Copy, Link2, Quote, Scissors } from 'lucide-react'
+import { toast } from 'react-toastify'
 import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, elementById, replaceRange, wordRangeAt, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
 import { MarkdownRenderer } from '../MarkdownRenderer'
 import { ElementDialog, type ArticleOption } from './ElementDialog'
+import { Button, Card, IconButton, Modal } from './ui'
+import { controlClassName } from './ui.styles'
 
 const GROUPS = Object.keys(GROUP_LABELS) as GroupId[]
-
-const TOOL =
-  'inline-flex min-h-8 cursor-pointer items-center rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--info)]'
 
 /**
  * The text of the article: a plain text box with a button for every element of the site (bold, small text, headings,
@@ -28,28 +28,11 @@ export function MarkdownEditor({
   registerFile: (file: File) => string
 }) {
   const textarea = useRef<HTMLTextAreaElement>(null)
-  const codeDialogRef = useRef<HTMLDivElement>(null)
   const [group, setGroup] = useState<GroupId>('text')
   const [dialog, setDialog] = useState<{ element: EditorElement; start: number; end: number; initialValues?: Record<string, string> } | null>(null)
   const [codeOpen, setCodeOpen] = useState(false)
   const [selectionToolbar, setSelectionToolbar] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
-  const [codeCopyNote, setCodeCopyNote] = useState('')
-  const [toolbarNote, setToolbarNote] = useState('')
-
-  useEffect(() => {
-    if (!codeOpen) return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    codeDialogRef.current?.querySelector<HTMLElement>('button')?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setCodeOpen(false)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      previous?.focus()
-    }
-  }, [codeOpen])
 
   const visible = useMemo(() => EDITOR_ELEMENTS.filter((element) => element.group === group), [group])
 
@@ -98,9 +81,9 @@ export function MarkdownEditor({
     if (end <= start) return
     try {
       await navigator.clipboard.writeText(value.slice(start, end))
-      setToolbarNote('متن انتخاب‌شده کپی شد.')
+      toast.success('متن انتخاب‌شده کپی شد.')
     } catch {
-      setToolbarNote('دسترسی به کلیپ‌بورد ممکن نشد؛ از میانبر کپی مرورگر استفاده کنید.')
+      toast.error('دسترسی به کلیپ‌بورد ممکن نشد؛ از میانبر کپی مرورگر استفاده کنید.')
     }
   }
 
@@ -108,11 +91,11 @@ export function MarkdownEditor({
     try {
       await navigator.clipboard.writeText(value)
       setCodeCopied(true)
-      setCodeCopyNote('')
+      toast.success('کد متن مقاله کپی شد.')
       window.setTimeout(() => setCodeCopied(false), 1500)
     } catch {
       setCodeCopied(false)
-      setCodeCopyNote('کپی نشد؛ متن را از کادر انتخاب و کپی کنید.')
+      toast.error('کپی نشد؛ متن را از کادر انتخاب و کپی کنید.')
     }
   }
 
@@ -122,11 +105,11 @@ export function MarkdownEditor({
     try {
       await navigator.clipboard.writeText(value.slice(start, end))
     } catch {
-      setToolbarNote('برش انجام نشد؛ دسترسی به کلیپ‌بورد ممکن نیست.')
+      toast.error('برش انجام نشد؛ دسترسی به کلیپ‌بورد ممکن نیست.')
       return
     }
     commit(replaceRange(value, start, end, ''))
-    setToolbarNote('متن انتخاب‌شده بریده شد.')
+    toast.success('متن انتخاب‌شده بریده شد.')
   }
 
   async function pasteSelection() {
@@ -134,9 +117,9 @@ export function MarkdownEditor({
     try {
       const pasted = await navigator.clipboard.readText()
       commit(replaceRange(value, start, end, pasted))
-      setToolbarNote('متن جایگذاری شد.')
+      toast.success('متن جایگذاری شد.')
     } catch {
-      setToolbarNote('دسترسی به کلیپ‌بورد ممکن نشد؛ از میانبر جایگذاری مرورگر استفاده کنید.')
+      toast.error('دسترسی به کلیپ‌بورد ممکن نشد؛ از میانبر جایگذاری مرورگر استفاده کنید.')
     }
   }
 
@@ -159,26 +142,28 @@ export function MarkdownEditor({
       <div className="grid gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-2">
         <div role="tablist" aria-label="گروه دکمه‌ها" className="flex flex-wrap gap-1">
           {GROUPS.map((id) => (
-            <button
+            <Button
               key={id}
               type="button"
+              variant={group === id ? 'secondary' : 'ghost'}
+              size="sm"
               role="tab"
               aria-selected={group === id}
               onClick={() => setGroup(id)}
-              className="cursor-pointer rounded-[var(--radius-sm)] border-0 bg-transparent px-3 py-1 text-sm font-semibold text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--info)] aria-selected:bg-[var(--surface)] aria-selected:text-[var(--text)] aria-selected:shadow-sm"
+              className="min-h-10"
             >
               {GROUP_LABELS[id]}
-            </button>
+            </Button>
           ))}
-          <button type="button" onClick={() => setCodeOpen(true)} className={`${TOOL} ms-auto`}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setCodeOpen(true)} className="ms-auto">
             نمایش کد
-          </button>
+          </Button>
         </div>
         <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label={GROUP_LABELS[group]}>
           {visible.map((element) => (
-            <button key={element.id} type="button" onClick={() => run(element)} title={element.hint} className={TOOL}>
+            <Button key={element.id} type="button" size="sm" onClick={() => run(element)} title={element.hint}>
               {element.label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -196,7 +181,7 @@ export function MarkdownEditor({
             aria-label="متن مقاله"
             spellCheck={false}
             placeholder="متن مقاله را بنویسید… هر دکمهٔ بالا یک المنت را در جایی که مکان‌نما هست می‌گذارد."
-            className="min-h-[28rem] w-full resize-y rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] p-3 text-sm leading-7 text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--info)]"
+            className={`${controlClassName} min-h-[28rem] resize-y p-3 font-mono leading-7`}
             dir="auto"
           />
           {selectionToolbar && (
@@ -205,32 +190,31 @@ export function MarkdownEditor({
               aria-label="عملیات روی متن انتخاب‌شده"
               className="absolute start-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-1 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-card)]"
             >
-                  <button type="button" className={TOOL} onClick={() => void copySelection()} aria-label="کپی متن انتخاب‌شده" title="کپی"><Copy aria-hidden="true" className="size-4" /></button>
-                  <button type="button" className={TOOL} onClick={() => void cutSelection()} aria-label="برش متن انتخاب‌شده" title="برش"><Scissors aria-hidden="true" className="size-4" /></button>
-                  <button type="button" className={TOOL} onClick={() => void pasteSelection()} aria-label="جایگذاری از کلیپ‌بورد" title="جایگذاری"><Clipboard aria-hidden="true" className="size-4" /></button>
-              <button type="button" className={TOOL} onClick={() => {
+                  <IconButton label="کپی متن انتخاب‌شده" onClick={() => void copySelection()}><Copy aria-hidden="true" className="size-4" /></IconButton>
+                  <IconButton label="برش متن انتخاب‌شده" onClick={() => void cutSelection()}><Scissors aria-hidden="true" className="size-4" /></IconButton>
+                  <IconButton label="جایگذاری از کلیپ‌بورد" onClick={() => void pasteSelection()}><Clipboard aria-hidden="true" className="size-4" /></IconButton>
+                  <IconButton label="تبدیل به نقل‌قول" onClick={() => {
                 const quote = elementById('quote')
                 if (quote) run(quote)
-                  }} aria-label="تبدیل به نقل‌قول" title="نقل‌قول"><Quote aria-hidden="true" className="size-4" /></button>
-                  <button type="button" className={TOOL} onClick={() => wrapSelected('**', '**')} aria-label="پررنگ کردن" title="پررنگ"><b>ب</b></button>
-                  <button type="button" className={TOOL} onClick={() => wrapSelected('*', '*')} aria-label="کج کردن" title="کج"><i>ک</i></button>
-                  <button type="button" className={TOOL} onClick={() => wrapSelected('~~', '~~')} aria-label="خط‌خورده کردن" title="خط‌خورده"><s>خ</s></button>
-                  <button type="button" className={TOOL} onClick={() => wrapSelected('||', '||')} aria-label="سانسور کردن" title="سانسور">سانسور</button>
-                  <button type="button" className={TOOL} onClick={() => void openLinkDialog()} aria-label="افزودن لینک" title="لینک"><Link2 aria-hidden="true" className="size-4" /></button>
-              <button type="button" className={TOOL} onClick={() => {
+                  }}><Quote aria-hidden="true" className="size-4" /></IconButton>
+                  <Button variant="ghost" size="sm" onClick={() => wrapSelected('**', '**')} aria-label="پررنگ کردن"><b>ب</b></Button>
+                  <Button variant="ghost" size="sm" onClick={() => wrapSelected('*', '*')} aria-label="کج کردن"><i>ک</i></Button>
+                  <Button variant="ghost" size="sm" onClick={() => wrapSelected('~~', '~~')} aria-label="خط‌خورده کردن"><s>خ</s></Button>
+                  <Button variant="ghost" size="sm" onClick={() => wrapSelected('||', '||')}>سانسور</Button>
+                  <IconButton label="افزودن لینک" onClick={() => void openLinkDialog()}><Link2 aria-hidden="true" className="size-4" /></IconButton>
+                  <Button variant="ghost" size="sm" onClick={() => {
                 const tooltip = elementById('tooltip')
                 if (tooltip) run(tooltip)
-                  }} aria-label="افزودن راهنمای واژه" title="راهنمای واژه">راهنما</button>
+                  }}>راهنما</Button>
             </div>
           )}
-              {toolbarNote && <p role="status" className="m-0 mt-1 text-xs text-[var(--text-secondary)]">{toolbarNote}</p>}
         </div>
-        <div className="blog-scope max-h-[40rem] min-h-[28rem] overflow-auto rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-4" aria-label="پیش‌نمایش">
+        <Card className="blog-scope max-h-[40rem] min-h-[28rem] overflow-auto p-4" aria-label="پیش‌نمایش">
           <div className="article-lang" dir="rtl">
             {previewValue.trim() ? <MarkdownRenderer markdown={previewValue} /> : <p className="text-sm text-[var(--text-secondary)]">پیش‌نمایش اینجا می‌آید.</p>}
           </div>
+        </Card>
         </div>
-      </div>
 
       {dialog && (
         <ElementDialog
@@ -246,44 +230,14 @@ export function MarkdownEditor({
           }}
         />
       )}
-      {codeOpen && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="presentation" onMouseDown={() => setCodeOpen(false)}>
-          <div
-            ref={codeDialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="editor-code-dialog-title"
-            onKeyDown={(event) => {
-              if (event.key !== 'Tab') return
-              const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])'))
-              if (focusable.length === 0) return
-              const first = focusable[0]
-              const last = focusable[focusable.length - 1]
-              if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault()
-                last.focus()
-              } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault()
-                first.focus()
-              }
-            }}
-            dir="rtl"
-            onMouseDown={(event) => event.stopPropagation()}
-            className="grid max-h-[90vh] w-full max-w-3xl gap-3 rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-4 text-[var(--text)] shadow-[var(--shadow-card)]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="editor-code-dialog-title" className="m-0 text-base font-bold">کد متن مقاله</h2>
-              <button type="button" onClick={() => setCodeOpen(false)} aria-label="بستن" className={TOOL}><X aria-hidden="true" className="size-4" /></button>
-            </div>
-            <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3 text-left text-xs leading-6" dir="ltr">{value}</pre>
-            <button type="button" onClick={() => void copyCode()} className={`${TOOL} w-fit`}>
-              <Copy aria-hidden="true" className="size-4" />
-              {codeCopied ? 'کپی شد' : 'کپی کد'}
-            </button>
-            {codeCopyNote && <p role="status" className="m-0 text-sm text-[var(--danger)]">{codeCopyNote}</p>}
-          </div>
+      <Modal title="کد متن مقاله" open={codeOpen} onClose={() => setCodeOpen(false)} className="max-w-3xl">
+        <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3 text-left text-xs leading-6" dir="ltr">{value}</pre>
+        <div className="mt-3 grid justify-items-start gap-2">
+          <Button type="button" icon={<Copy aria-hidden="true" className="size-4" />} onClick={() => void copyCode()}>
+            {codeCopied ? 'کپی شد' : 'کپی کد'}
+          </Button>
         </div>
-      )}
+      </Modal>
     </div>
   )
 }
