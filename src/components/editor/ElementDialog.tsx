@@ -3,6 +3,7 @@ import { Upload, X } from 'lucide-react'
 import { STICKERS, type EditorElement, type Field, type Values } from '../../lib/editorElements'
 import { Button, Field as FormField, IconButton, Modal } from './ui'
 import { checkboxClassName, controlClassName } from './ui.styles'
+import { normalizeDoubleClickSelection } from './textSelection'
 
 export interface ArticleOption {
   /** `/media/slug` or `/books/slug`: what a link to the article starts with. */
@@ -202,7 +203,7 @@ export function ElementDialog({
   return (
     <Modal title={element.label} onClose={onClose} className="max-w-lg">
       {element.hint && <p dir="ltr" className="mb-4 mt-0 text-xs text-[var(--text-secondary)]">{element.hint}</p>}
-      <form onSubmit={submit} className="grid gap-4">
+      <form onSubmit={submit} onDoubleClickCapture={(event) => normalizeDoubleClickSelection(event.target)} className="grid gap-4">
         {fields.map(renderField)}
         {error && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{error}</p>}
         <div className="flex flex-wrap gap-2">

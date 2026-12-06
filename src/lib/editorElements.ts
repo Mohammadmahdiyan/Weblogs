@@ -539,6 +539,16 @@ export interface Edit {
   end: number
 }
 
+/** Excludes selection-edge spaces while keeping their source characters outside the edit. */
+export function trimSelection(value: string, start: number, end: number): [number, number] {
+  let trimmedStart = Math.max(0, Math.min(value.length, Math.min(start, end)))
+  let trimmedEnd = Math.max(trimmedStart, Math.min(value.length, Math.max(start, end)))
+  const isSelectionWhitespace = (character: string): boolean => /[ \t\r\n\u00a0]/.test(character)
+  while (trimmedStart < trimmedEnd && isSelectionWhitespace(value[trimmedStart])) trimmedStart += 1
+  while (trimmedEnd > trimmedStart && isSelectionWhitespace(value[trimmedEnd - 1])) trimmedEnd -= 1
+  return [trimmedStart, trimmedEnd]
+}
+
 /** Writes `text` over the selection `[start, end)`; `select` tells what to select afterwards (relative to the new text). */
 export function replaceRange(value: string, start: number, end: number, text: string, select?: [number, number]): Edit {
   const next = value.slice(0, start) + text + value.slice(end)
@@ -548,9 +558,10 @@ export function replaceRange(value: string, start: number, end: number, text: st
 /** `wrap`, `prefix` and `snippet` need no form: this applies them. (`dialog` elements are applied with their built text.) */
 export function applyAction(action: Exclude<ElementAction, { type: 'dialog' }>, value: string, start: number, end: number): Edit {
   if (action.type === 'wrap') {
-    const selected = value.slice(start, end) || action.placeholder
+    const [trimmedStart, trimmedEnd] = trimSelection(value, start, end)
+    const selected = value.slice(trimmedStart, trimmedEnd) || action.placeholder
     const text = `${action.before}${selected}${action.after}`
-    return replaceRange(value, start, end, text, [action.before.length, action.before.length + selected.length])
+    return replaceRange(value, trimmedStart, trimmedEnd, text, [action.before.length, action.before.length + selected.length])
   }
   if (action.type === 'snippet') return replaceRange(value, start, end, action.text)
   // prefix: whole lines that the selection touches

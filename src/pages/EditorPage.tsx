@@ -21,6 +21,7 @@ import { createZip } from '../lib/zip'
 import { MarkdownEditor } from '../components/editor/MarkdownEditor'
 import type { ArticleOption } from '../components/editor/ElementDialog'
 import { Badge, Button, Card, Field, IconButton, Kbd, Modal } from '../components/editor/ui'
+import { normalizeDoubleClickSelection } from '../components/editor/textSelection'
 import { checkboxClassName, controlClassName } from '../components/editor/ui.styles'
 
 /** Everything typed so far; kept in the browser, so a reload does not lose the text (chosen files are not kept). */
@@ -533,6 +534,7 @@ export function EditorPage() {
     <>
       <main
         dir="rtl"
+        onDoubleClickCapture={(event) => normalizeDoubleClickSelection(event.target)}
         className={`mx-auto w-full px-4 pb-8 pt-5 text-[var(--text)] sm:px-6 sm:pt-8 ${draft.step === 3 ? 'max-w-6xl' : 'max-w-4xl'}`}
       >
         <Card className="mb-5">
@@ -1075,9 +1077,9 @@ export function EditorPage() {
           <Card className="grid gap-5">
             <EditorStepHeading step={3} />
             <p className="m-0 text-sm leading-6 text-[var(--text-secondary)]">
-              برای شروع، متن را در کادر بنویسید یا از دکمه‌های بالای آن کمک بگیرید. پیش‌نمایش کنار کادر نمایش داده می‌شود.
+              برای ویرایش، روی هر بخش از پیش‌نمایش کلیک کنید؛ دکمه‌های بالای صفحه ابزارهای نوشتن را در دسترس می‌گذارند.
             </p>
-            <MarkdownEditor value={draft.body} onChange={(body) => update({ body })} previewValue={previewBody} articles={articles} registerFile={registerFile} />
+            <MarkdownEditor value={draft.body} onChange={(body) => update({ body })} previewValue={previewBody} fullMarkdown={markdown} articles={articles} registerFile={registerFile} />
           </Card>
         </div>
       )}
