@@ -44,6 +44,7 @@ export function MarkdownEditor({
   const [group, setGroup] = useState<GroupId>('text')
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
   const [activeSelection, setActiveSelection] = useState<[number, number]>([0, 0])
+  const [selectionRevision, setSelectionRevision] = useState(0)
   const [dialog, setDialog] = useState<{ element: EditorElement; start: number; end: number; initialValues?: Record<string, string> } | null>(null)
   const [codeOpen, setCodeOpen] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
@@ -280,6 +281,7 @@ export function MarkdownEditor({
     const textarea = event.currentTarget
     const block = blocks[index]
     if (!block) return
+    setSelectionRevision((revision) => revision + 1)
     setActiveSelection([block.start + textarea.selectionStart, block.start + textarea.selectionEnd])
   }
 
@@ -288,6 +290,7 @@ export function MarkdownEditor({
     const block = blocks[index]
     if (!block) return
     normalizeDoubleClickSelection(textarea)
+    setSelectionRevision((revision) => revision + 1)
     setActiveSelection([block.start + textarea.selectionStart, block.start + textarea.selectionEnd])
   }
 
@@ -328,6 +331,8 @@ export function MarkdownEditor({
   }
 
   function handleEditorBlur(event: FocusEvent<HTMLDivElement>) {
+    const relatedTarget = event.relatedTarget
+    if (relatedTarget instanceof HTMLElement && relatedTarget.closest('[data-editor-selection-toolbar]')) return
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setActiveBlock(null)
       setPendingBlock(null)
@@ -470,6 +475,7 @@ export function MarkdownEditor({
       <EditorSelectionToolbar
         textarea={toolbarTextarea}
         selection={toolbarSelection}
+        selectionRevision={selectionRevision}
         articles={articles}
         onReplace={applyToolbarEdit}
         requestedPopover={requestedPopover}

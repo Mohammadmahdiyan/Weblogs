@@ -61,6 +61,7 @@ export function ElementDialog({
   const [toolbarField, setToolbarField] = useState('')
   const [toolbarTextarea, setToolbarTextarea] = useState<HTMLTextAreaElement | null>(null)
   const [toolbarSelection, setToolbarSelection] = useState<[number, number]>([0, 0])
+  const [toolbarSelectionRevision, setToolbarSelectionRevision] = useState(0)
   const fields = useMemo(() => action.fields.filter((field) => isVisible(field, values, hasKind)), [action.fields, values, hasKind])
 
   const set = (name: string, value: string) => setValues((previous) => ({ ...previous, [name]: value }))
@@ -123,6 +124,12 @@ export function ElementDialog({
             onFocus={(event) => { setToolbarField(field.name); setToolbarTextarea(event.currentTarget) }}
             onSelect={(event) => {
               const target = event.currentTarget
+              setToolbarSelectionRevision((revision) => revision + 1)
+              setToolbarSelection([target.selectionStart, target.selectionEnd])
+            }}
+            onKeyUp={(event) => {
+              const target = event.currentTarget
+              setToolbarSelectionRevision((revision) => revision + 1)
               setToolbarSelection([target.selectionStart, target.selectionEnd])
             }}
             onChange={(event) => set(field.name, event.target.value)}
@@ -225,6 +232,7 @@ export function ElementDialog({
           <EditorSelectionToolbar
             textarea={toolbarTextarea}
             selection={toolbarSelection}
+            selectionRevision={toolbarSelectionRevision}
             articles={articles}
             onReplace={(edit: Edit) => set(toolbarField, edit.value)}
           />

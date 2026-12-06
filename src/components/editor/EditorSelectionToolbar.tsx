@@ -75,6 +75,7 @@ function ToolbarButton({
 export function EditorSelectionToolbar({
   textarea,
   selection,
+  selectionRevision = 0,
   articles,
   onReplace,
   onRequestHandled,
@@ -82,6 +83,7 @@ export function EditorSelectionToolbar({
 }: {
   textarea: HTMLTextAreaElement | null
   selection: [number, number]
+  selectionRevision?: number
   articles: readonly ArticleOption[]
   onReplace: (edit: Edit) => void
   requestedPopover?: SelectionPopover
@@ -102,7 +104,7 @@ export function EditorSelectionToolbar({
   const selectionEnd = selection[1]
   const hasSelection = Boolean(textarea && selectionEnd > selectionStart)
   const activePopover = requestedPopover ?? popover
-  const selectionKey = `${textarea?.id ?? textarea?.getAttribute('aria-label') ?? ''}:${selectionStart}:${selectionEnd}`
+  const selectionKey = `${textarea?.id ?? textarea?.getAttribute('aria-label') ?? ''}:${selectionStart}:${selectionEnd}:${selectionRevision}`
   const isDismissed = dismissedSelection === selectionKey
 
   const placeToolbar = useCallback(() => {
@@ -292,6 +294,7 @@ export function EditorSelectionToolbar({
       ref={toolbarRef}
       className="fixed z-[80] flex w-[min(440px,calc(100vw-16px))] flex-wrap items-center justify-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-card)]"
       style={{ left: position.left, top: position.top }}
+      data-editor-selection-toolbar=""
       onKeyDown={handlePopoverKeyDown}
       onMouseDown={(event) => {
         if ((event.target as HTMLElement).closest('button')) event.preventDefault()
