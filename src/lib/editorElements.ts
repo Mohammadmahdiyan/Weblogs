@@ -1,4 +1,5 @@
 import { emojis } from '../emojis/emojis.ts'
+import { honorifics } from './honorifics.ts'
 import { videoLinkHash } from './videoLink.ts'
 
 /**
@@ -8,7 +9,7 @@ import { videoLinkHash } from './videoLink.ts'
  * (`media`): a file is put next to `index.md` in the zip and written as `./name`.
  */
 
-export type FieldType = 'text' | 'textarea' | 'number' | 'select' | 'checkbox' | 'media' | 'medias' | 'article' | 'emoji'
+export type FieldType = 'text' | 'textarea' | 'number' | 'select' | 'checkbox' | 'media' | 'medias' | 'article' | 'emoji' | 'emojis'
 
 export interface Field {
   name: string
@@ -94,7 +95,17 @@ export const EDITOR_ELEMENTS: readonly EditorElement[] = [
   { id: 'italic', group: 'text', label: 'کج', hint: '*متن*', action: { type: 'wrap', before: '*', after: '*', placeholder: 'متن کج' } },
   { id: 'strike', group: 'text', label: 'خط‌خورده', hint: '~~متن~~', action: { type: 'wrap', before: '~~', after: '~~', placeholder: 'متن' } },
   { id: 'code', group: 'text', label: 'کد', hint: '`کد`', action: { type: 'wrap', before: '`', after: '`', placeholder: 'کد' } },
-  { id: 'spoiler', group: 'text', label: 'سانسور', hint: '||متن||', action: { type: 'wrap', before: '||', after: '||', placeholder: 'متن سانسور' } },
+  {
+    id: 'spoiler',
+    group: 'text',
+    label: 'سانسور',
+    hint: '||متن||',
+    action: {
+      type: 'dialog',
+      fields: [{ name: 'text', label: 'متن سانسور', type: 'text', required: true, placeholder: 'متن قابل سانسور' }],
+      build: (v) => `||${v.text.trim()}||`,
+    },
+  },
   {
     id: 'small',
     group: 'text',
@@ -118,16 +129,36 @@ export const EDITOR_ELEMENTS: readonly EditorElement[] = [
     group: 'text',
     label: 'استیکر',
     hint: 'ایموجی ثبت‌شده',
-    action: { type: 'dialog', fields: [{ name: 'emoji', label: 'استیکر', type: 'emoji', required: true }], build: (v) => v.emoji },
+    action: {
+      type: 'dialog',
+      fields: [{ name: 'emoji', label: 'استیکرها', type: 'emojis', required: true }],
+      build: (v) =>
+        v.emoji
+          .split('\n')
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .map((item) => (item.startsWith('./') ? `![استیکر](${item})` : item))
+          .join(''),
+    },
   },
   {
     id: 'honorific',
     group: 'text',
-    label: 'افتخاری',
-    hint: '(ص) (ع) (رض)',
+    label: 'ذکر و درود',
+    hint: '(ص) (ع) (جل جلاله)',
     action: {
       type: 'dialog',
-      fields: [{ name: 'sign', label: 'عبارت', type: 'select', options: options(['ص', 'ص — صلی الله علیه و آله'], ['ع', 'ع — علیه السلام'], ['رض', 'رض — رضی الله عنه'], ['رح', 'رح — رحمه الله']) }],
+      fields: [
+        {
+          name: 'sign',
+          label: 'عبارت افتخاری',
+          type: 'select',
+          options: Object.entries(honorifics).map(([sign, honorific]) => ({
+            value: sign,
+            label: `${sign} — ${honorific.label}`,
+          })),
+        },
+      ],
       build: (v) => `(${v.sign || 'ص'})`,
     },
   },
@@ -486,6 +517,18 @@ export const EDITOR_ELEMENTS: readonly EditorElement[] = [
 export const STICKERS: readonly string[] = Object.keys(emojis)
 
 export const elementById = (id: string): EditorElement | undefined => EDITOR_ELEMENTS.find((element) => element.id === id)
+
+/** Returns the word around a character index. Used so a double-click wraps only the clicked word, not trailing space. */
+export function wordRangeAt(value: string, index: number): [number, number] {
+  if (!value) return [0, 0]
+  const position = Math.max(0, Math.min(value.length, index))
+  if (position < value.length && /\s/.test(value[position])) return [position, position]
+  let start = position
+  let end = position
+  while (start > 0 && !/[\s()[\]{}.,!?،؛:«»"'*_~|<>/\\]/u.test(value[start - 1])) start -= 1
+  while (end < value.length && !/[\s()[\]{}.,!?،؛:«»"'*_~|<>/\\]/u.test(value[end])) end += 1
+  return [start, end]
+}
 
 // ───────────────────────────── applying an element to the text of the editor
 

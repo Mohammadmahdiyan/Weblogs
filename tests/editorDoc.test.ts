@@ -9,6 +9,7 @@ import {
   exportEntries,
   isValidSegment,
   normalizeSegment,
+  parseMarkdownDocument,
   safeFileName,
   zipFileName,
 } from '../src/lib/editorDoc.ts'
@@ -34,6 +35,30 @@ describe('folder names', () => {
 })
 
 describe('index.md', () => {
+  it('parses an index.md back into editable settings and body', () => {
+    const parsed = parseMarkdownDocument(
+      ['---', 'tags: [فارسی, "a: b"]', 'suggestions:', '  - پرسش اول', '  - پرسش دوم', 'description: خلاصه', 'lang: en', 'dir: ltr', 'show: false', '---', '', '# عنوان مقاله', '', 'متن بدنه'].join('\n'),
+    )
+    expect(parsed.settings).toEqual({
+      ...emptySettings(),
+      title: 'عنوان مقاله',
+      tags: ['فارسی', 'a: b'],
+      suggestions: ['پرسش اول', 'پرسش دوم'],
+      description: 'خلاصه',
+      lang: 'en',
+      dir: 'ltr',
+      hidden: true,
+    })
+    expect(parsed.body).toBe('متن بدنه')
+  })
+
+  it('parses Windows line endings from local Markdown files', () => {
+    expect(parseMarkdownDocument('---\r\ntags: [پرسش]\r\n---\r\n\r\n# عنوان\r\n\r\nبدنه')).toMatchObject({
+      settings: { title: 'عنوان', tags: ['پرسش'] },
+      body: 'بدنه',
+    })
+  })
+
   it('has tags always, the filled-in settings, then # title and the text', () => {
     const settings = { ...emptySettings(), title: ' ازدواج  پیامبر ', tags: ['دفاع از اسلام', 'a: b'], suggestions: ['عبارت اول', '12'] }
     expect(buildMarkdown(settings, '\nمتن\n')).toBe(

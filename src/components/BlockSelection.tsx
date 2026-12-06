@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, Link2, Link2Off, X } from 'lucide-react'
 import { toast } from 'react-toastify'
@@ -45,13 +45,15 @@ export function BlockSelection({
     setSelected(next)
   }
 
-  function close() {
+  const close = useCallback(() => {
     update(new Set())
     setAsking(false)
     onClose()
-  }
+  }, [onClose])
   const closeRef = useRef(close)
-  closeRef.current = close
+  useEffect(() => {
+    closeRef.current = close
+  }, [close])
 
   // Turns the mode on: the article gets `data-select-mode`, and each block becomes a checkbox for assistive tools.
   useEffect(() => {

@@ -54,6 +54,7 @@ const EMOJI_CHARACTER = String.raw`\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{
 
 // ((text)) optionally followed by (سایز: …) / (قرارگیری: …); or {name}; or a bare emoji character
 const INLINE_PATTERN = new RegExp(
+  // eslint-disable-next-line no-misleading-character-class
   String.raw`\(\(([^()\n]+?)\)\)(?:\(\s*((?:سایز|قرار[\s\u200c]*گیری)\s*[:：][^()\n]*)\))?|\{([^{}\n]+)\}|(${EMOJI_CHARACTER})`,
   'gu',
 )
@@ -67,7 +68,6 @@ export const emojiKey = (value: string): string => value.trim().replace(/\uFE0F/
  */
 export function splitInline(value: string, isEmoji: (name: string) => boolean): InlineSegment[] {
   const segments: InlineSegment[] = []
-  let cursor = 0
   let textStart = 0
 
   const flushText = (end: number) => {
@@ -90,8 +90,7 @@ export function splitInline(value: string, isEmoji: (name: string) => boolean): 
       flushText(start)
       segments.push({ type: 'mini', text: match[1].trim(), ...parseMiniOptions(match[2]) })
     }
-    cursor = start + match[0].length
-    textStart = cursor
+    textStart = start + match[0].length
   }
   flushText(value.length)
   return segments
@@ -99,7 +98,7 @@ export function splitInline(value: string, isEmoji: (name: string) => boolean): 
 
 /** Text a reader sees/searches: mini-text keeps its words, emoji disappear. */
 export function inlineToPlainText(value: string, isEmoji: (name: string) => boolean): string {
-  return splitInline(value, isEmoji)
+  return splitInline(value.replace(/\{[^{}\n]+\}/g, ''), isEmoji)
     .map((segment) => (segment.type === 'text' ? segment.value : segment.type === 'mini' ? segment.text : ''))
     .join('')
 }

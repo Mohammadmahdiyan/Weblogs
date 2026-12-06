@@ -321,15 +321,15 @@ export function parseBlog(source: string, label: string): ParsedBlog {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(alias)) {
       throw new Error(`${label}: alias "${alias}" must use lowercase kebab-case (a-z, 0-9 and hyphens)`)
     }
-    if (
-      data.pageCount !== undefined &&
-      (typeof data.pageCount !== 'number' ||
-        !Number.isInteger(data.pageCount) ||
-        data.pageCount < 1 ||
-        data.pageCount > 999999)
-    ) {
-      throw new Error(`${label}: "pageCount" must be a whole number between 1 and 999999`)
-    }
+  }
+  if (
+    data.pageCount !== undefined &&
+    (typeof data.pageCount !== 'number' ||
+      !Number.isInteger(data.pageCount) ||
+      data.pageCount < 1 ||
+      data.pageCount > 999999)
+  ) {
+    throw new Error(`${label}: "pageCount" must be a whole number between 1 and 999999`)
   }
 
   if (data.description !== undefined && typeof data.description !== 'string') {

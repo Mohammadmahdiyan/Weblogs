@@ -174,7 +174,7 @@ export function ArticleSearch({
   useEffect(() => {
     const normalizedQuery = normalizeSearchText(contentSearch ? contentQuery : query)
     if (normalizedQuery.length < 2) {
-      setResults([])
+      window.setTimeout(() => setResults([]), 0)
       return
     }
 

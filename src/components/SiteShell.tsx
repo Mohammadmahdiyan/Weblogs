@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Menu, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Menu, Pencil, Plus, X } from 'lucide-react'
 import { clsx } from 'clsx'
 import siteConfig from '../site.config'
 import { ThemeToggle } from './ThemeControls'
@@ -130,10 +130,18 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
           <Link
             to="/editor"
             onClick={onClose}
-            className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-strong)] px-3 py-3 text-start font-semibold text-[var(--brand)] no-underline hover:bg-[var(--surface-alt)]"
+            className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-strong)] px-3 py-3 text-start font-semibold text-[var(--brand)] no-underline hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]"
           >
             <Plus aria-hidden="true" className="size-5" />
             ساخت مقالهٔ جدید (md)
+          </Link>
+          <Link
+            to="/editor?edit=1"
+            onClick={onClose}
+            className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] px-3 py-3 text-start font-semibold text-[var(--text)] no-underline hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]"
+          >
+            <Pencil aria-hidden="true" className="size-5" />
+            ویرایش مقالهٔ موجود
           </Link>
         </div>
         <div className="flex flex-col gap-3 border-t border-[var(--border-light)] pt-4">
@@ -190,9 +198,17 @@ function Header() {
               to="/editor"
               aria-label="ساخت مقالهٔ جدید (فایل md)"
               title="ساخت مقالهٔ جدید (فایل md)"
-              className="hidden size-10 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-light)] text-[var(--brand)] no-underline hover:bg-[var(--surface-alt)] md:inline-flex"
+              className="hidden size-10 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-light)] text-[var(--brand)] no-underline hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)] md:inline-flex"
             >
               <Plus aria-hidden="true" className="size-5" />
+            </Link>
+            <Link
+              to="/editor?edit=1"
+              aria-label="ویرایش مقالهٔ موجود یا فایل md"
+              title="ویرایش مقالهٔ موجود یا فایل md"
+              className="hidden size-10 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-light)] text-[var(--text-secondary)] no-underline hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)] md:inline-flex"
+            >
+              <Pencil aria-hidden="true" className="size-5" />
             </Link>
             <StoryButton key={currentStory?.id ?? 'no-story'} data={currentStory} />
             <StyleSwitcher />

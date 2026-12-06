@@ -60,6 +60,83 @@ export const emptySettings = (): ArticleSettings => ({
   cover: '',
 })
 
+/** Parse a local `index.md` back into the editor. Unknown frontmatter keys are ignored. */
+export function parseMarkdownDocument(markdown: string): { settings: ArticleSettings; body: string } {
+  const settings = emptySettings()
+  let body = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  if (body.startsWith('---\n')) {
+    const end = body.indexOf('\n---', 4)
+    if (end >= 0) {
+      const frontmatter = body.slice(4, end).replace(/\r/g, '')
+      body = body.slice(end + 4).replace(/^\r?\n/, '')
+      let inSuggestions = false
+      for (const rawLine of frontmatter.split('\n')) {
+        const line = rawLine.trimEnd()
+        if (/^suggestions\s*:/.test(line)) {
+          inSuggestions = true
+          continue
+        }
+        if (inSuggestions && /^ {2}- /.test(rawLine)) {
+          settings.suggestions.push(readYamlScalar(rawLine.replace(/^ {2}- /, '').trim()))
+          continue
+        }
+        if (inSuggestions && rawLine && !rawLine.startsWith(' ')) inSuggestions = false
+        const match = /^([A-Za-z]+):\s*(.*)$/.exec(line)
+        if (!match) continue
+        const [, key, raw] = match
+        const value = readYamlScalar(raw)
+        if (key === 'tags' && raw.trim().startsWith('[') && raw.trim().endsWith(']')) settings.tags = parseYamlList(raw.trim())
+        else if (key === 'description') settings.description = value
+        else if (key === 'readingTime') settings.readingTime = value
+        else if (key === 'show') settings.hidden = value === 'false'
+        else if (key === 'lang') settings.lang = value
+        else if (key === 'dir' && (value === 'rtl' || value === 'ltr')) settings.dir = value
+        else if (key === 'coverEmbed') settings.coverEmbed = value
+        else if (key === 'cover') settings.cover = value
+      }
+    }
+  }
+  const titleLine = body.match(/(?:^|\n)#\s+(.+)$/m)
+  if (titleLine) {
+    settings.title = titleLine[1].trim()
+    body = body.replace(/^\s*#\s+.+(?:\r?\n)?/, '').trimStart()
+  }
+  return { settings, body }
+}
+
+function readYamlScalar(value: string): string {
+  const trimmed = value.trim()
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    try {
+      return trimmed.startsWith('"') ? JSON.parse(trimmed) as string : trimmed.slice(1, -1).replace(/''/g, "'")
+    } catch {
+      return trimmed.slice(1, -1)
+    }
+  }
+  return trimmed
+}
+
+function parseYamlList(value: string): string[] {
+  const inner = value.slice(1, -1).trim()
+  if (!inner) return []
+  const values: string[] = []
+  let current = ''
+  let quote = ''
+  for (let index = 0; index < inner.length; index += 1) {
+    const char = inner[index]
+    if ((char === '"' || char === "'") && quote === char) quote = ''
+    else if (!quote && (char === '"' || char === "'")) quote = char
+    else if (char === ',' && !quote) {
+      values.push(readYamlScalar(current))
+      current = ''
+      continue
+    }
+    current += char
+  }
+  if (current.trim()) values.push(readYamlScalar(current))
+  return values
+}
+
 /** A YAML scalar: plain when that is safe, otherwise double-quoted (JSON strings are valid YAML). */
 function scalar(value: string): string {
   const risky =

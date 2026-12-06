@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Upload, X } from 'lucide-react'
 import { STICKERS, type EditorElement, type Field, type Values } from '../../lib/editorElements'
@@ -37,6 +37,7 @@ function isRequired(field: Field, values: Values, hasKind: boolean): boolean {
 export function ElementDialog({
   element,
   initialText,
+  initialValues,
   articles,
   registerFile,
   onSubmit,
@@ -44,6 +45,7 @@ export function ElementDialog({
 }: {
   element: EditorElement
   initialText: string
+  initialValues?: Values
   articles: readonly ArticleOption[]
   registerFile: (file: File) => string
   onSubmit: (text: string) => void
@@ -56,11 +58,14 @@ export function ElementDialog({
     Object.fromEntries(
       action.fields.map((field) => [
         field.name,
-        field.name === 'text' && initialText ? initialText : (field.initial ?? (field.type === 'select' ? (field.options?.[0]?.value ?? '') : '')),
+        field.name === 'text' && initialText
+          ? initialText
+          : (initialValues?.[field.name] ?? field.initial ?? (field.type === 'select' ? (field.options?.[0]?.value ?? '') : '')),
       ]),
     ),
   )
   const [error, setError] = useState('')
+  const [emojiWarning, setEmojiWarning] = useState('')
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -95,6 +100,19 @@ export function ElementDialog({
     const names = files.map((file) => registerFile(file))
     if (field.type === 'medias') set(field.name, [values[field.name]?.trim(), ...names].filter(Boolean).join('\n'))
     else set(field.name, names[0])
+  }
+
+  function chooseStickers(field: Field, event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (files.length === 0) return
+    if (files.some((file) => file.size > 300 * 1024)) {
+      setEmojiWarning('یکی از فایل‌ها بیشتر از ۳۰۰ کیلوبایت است؛ برای صفحه بهتر است فایل‌های سبک‌تر استفاده کنید.')
+    } else {
+      setEmojiWarning('')
+    }
+    const names = files.map((file) => registerFile(file))
+    set(field.name, [values[field.name]?.trim(), ...names].filter(Boolean).join('\n'))
   }
 
   function renderField(field: Field) {
@@ -156,11 +174,51 @@ export function ElementDialog({
                 role="radio"
                 aria-checked={value === sticker}
                 onClick={() => set(field.name, sticker)}
-                className="size-11 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] text-2xl aria-checked:border-[var(--brand)] aria-checked:bg-[var(--surface-alt)]"
+                className="size-11 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] text-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)] aria-checked:border-[var(--brand)] aria-checked:bg-[var(--surface-alt)]"
               >
                 {sticker}
               </button>
             ))}
+          </div>
+        )}
+        {field.type === 'emojis' && (
+          <div className="grid gap-3">
+            <div className="flex flex-wrap gap-2" role="group" aria-label={field.label}>
+              {STICKERS.map((sticker) => (
+                <button
+                  key={sticker}
+                  type="button"
+                  aria-label={`افزودن استیکر ${sticker}`}
+                  onClick={() => set(field.name, [...value.split('\n').filter(Boolean), sticker].join('\n'))}
+                  className="size-11 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] text-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]"
+                >
+                  {sticker}
+                </button>
+              ))}
+            </div>
+            {value && (
+              <div className="flex flex-wrap gap-2" aria-label="استیکرهای انتخاب‌شده">
+                {value.split('\n').map((sticker, index) => (
+                  <span key={`${sticker}-${index}`} className="inline-flex items-center gap-1 rounded-full border border-[var(--border-light)] bg-[var(--surface-alt)] px-2 py-1 text-sm">
+                    <span>{sticker.startsWith('./') ? sticker.slice(2) : sticker}</span>
+                    <button
+                      type="button"
+                      aria-label={`حذف استیکر شماره ${index + 1}`}
+                      onClick={() => set(field.name, value.split('\n').filter((_item, itemIndex) => itemIndex !== index).join('\n'))}
+                      className="rounded-full border-0 bg-transparent p-0.5 text-[var(--text-secondary)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
+                    >
+                      <X aria-hidden="true" className="size-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <label className={`${BUTTON} w-fit`}>
+              <Upload aria-hidden="true" className="size-4" />
+              افزودن تصویر استیکر از رایانه
+              <input type="file" hidden multiple accept="image/svg+xml,image/png,image/jpeg,image/webp" onChange={(event) => chooseStickers(field, event)} />
+            </label>
+            {emojiWarning && <p role="alert" className="m-0 text-xs text-[var(--danger)]">{emojiWarning}</p>}
           </div>
         )}
         {(field.type === 'media' || field.type === 'medias') && (
@@ -189,6 +247,20 @@ export function ElementDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="element-dialog-title"
+        onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+          if (event.key !== 'Tab') return
+          const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, [href], input:not([type="hidden"]), textarea, select, [tabindex]:not([tabindex="-1"])'))
+          if (focusable.length === 0) return
+          const first = focusable[0]
+          const last = focusable[focusable.length - 1]
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault()
+            last.focus()
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault()
+            first.focus()
+          }
+        }}
         dir="rtl"
         onClick={(event) => event.stopPropagation()}
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-[var(--shadow-card)]"

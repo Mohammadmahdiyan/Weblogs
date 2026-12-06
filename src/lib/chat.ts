@@ -205,7 +205,6 @@ function scanParagraph(paragraph: MdNode, carried: OpenMessage | null, output: O
       const found = findMarker(text, cursor, atLineStart)
       if (!found) {
         outside.push(textNode(text.slice(cursor)))
-        cursor = text.length
         break
       }
       if (found.index > cursor) outside.push(textNode(text.slice(cursor, found.index)))

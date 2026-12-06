@@ -35,6 +35,14 @@
     "name": "Aga Quran Dar Madh Ali Bod",
     "route": "/media/lives-nour/spider-house/aga-quran-dar-madh-ali-bod"
   },
+  "lives-nour/spider-house/bi-namosi-taren-ravayat-kotob-shia": {
+    "date": "2026-11-23",
+    "updated": "2026-11-23",
+    "completed": true,
+    "published": false,
+    "name": "Bi Namosi Taren Ravayat Kotob Shia",
+    "route": "/media/lives-nour/spider-house/bi-namosi-taren-ravayat-kotob-shia"
+  },
   "lives-nour/spider-house/chera-shia-fohsh-mida": {
     "date": "2026-10-26",
     "updated": "2026-11-02",
@@ -74,6 +82,14 @@
     "published": false,
     "name": "Jansi Taren Ahadis Shia2",
     "route": "/media/lives-nour/spider-house/jansi-taren-ahadis-shia2"
+  },
+  "lives-nour/spider-house/ravayat-hamjans-garaie": {
+    "date": "2026-11-30",
+    "updated": "2026-11-30",
+    "completed": true,
+    "published": false,
+    "name": "Ravayat Hamjans Garaie",
+    "route": "/media/lives-nour/spider-house/ravayat-hamjans-garaie"
   },
   "lives-nour/spider-house/shia-nabovat-pyambar-ra-batel-kard": {
     "date": "2026-10-20",

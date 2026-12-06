@@ -447,14 +447,6 @@ function blocksOf(node: MdNode): Block[] {
     case 'chatThread':
     case 'root':
       return (node.children ?? []).flatMap(blocksOf)
-    case 'chatMessage': {
-      // A bubble: its text, led by the sender («سوال ۱:», or the name given to the side).
-      const inner = (node.children ?? []).flatMap(blocksOf)
-      const label = String((node.data as { hProperties?: { chatLabel?: string } } | undefined)?.hProperties?.chatLabel ?? '').trim()
-      const first = inner[0]
-      if (label && first?.kind === 'text') return [{ ...first, content: [bold(label), ': ', ...first.content] }, ...inner.slice(1)]
-      return inner
-    }
     default:
       return []
   }
@@ -490,7 +482,7 @@ const ORDINALS = [
 
 /** The alt text when there is one; else «عکس» / «عکس اول» / «عکس دوم»…; a video or sound keeps its file name. */
 function mediaLabel(item: { media: MediaKind; name: string; alt?: string; number?: number }): string {
-  if (item.alt) return item.alt
+  if (item.alt) return item.media === 'image' && item.alt === 'تصویر' ? 'عکس' : item.alt
   if (item.media === 'image') {
     if (!item.number) return 'عکس'
     return `عکس ${ORDINALS[item.number - 1] ?? item.number.toLocaleString('fa-IR')}`

@@ -8,6 +8,7 @@ const digitMap = new Map<string, string>([
  * dagger alef (ٰ), tatweel (ـ), and the Quranic annotation marks of the Uthmani script (ۡ ۚ ۖ ۦ ۜ …, also the
  * extended ones ࣰ ࣱ).
  */
+// eslint-disable-next-line no-misleading-character-class
 const MARKS = /[\u0610-\u061a\u064b-\u065f\u0670\u0640\u06d6-\u06ed\u08d3-\u08ff]/g
 
 /**

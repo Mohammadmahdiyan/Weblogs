@@ -4,7 +4,12 @@ import { CLOUD_SECONDS, CROW_SECONDS, SKY_EVENTS, createSkyEvent, crossing } fro
 /** A repeatable «random» sequence. */
 function sequence(seed: number) {
   let value = seed
+  let first = true
   return () => {
+    if (first) {
+      first = false
+      return ((seed - 1) / 300)
+    }
     value = (value * 16807) % 2147483647
     return value / 2147483647
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EDITOR_ELEMENTS, STICKERS, applyAction, attributes, elementById, type Values } from '../src/lib/editorElements.ts'
+import { EDITOR_ELEMENTS, STICKERS, applyAction, attributes, elementById, wordRangeAt, type Values } from '../src/lib/editorElements.ts'
 
 const build = (id: string, values: Values): string => {
   const element = elementById(id)
@@ -36,6 +36,10 @@ describe('the buttons of the editor', () => {
     expect(build('youtube', { url: 'https://youtu.be/x', start: '1m30s' })).toBe('\n::youtube{url="https://youtu.be/x" start="1m30s"}\n')
     expect(build('tooltip', { text: 'واژه', hint: 'معنی' })).toBe(':tooltip[واژه]{text="معنی"}')
     expect(build('honorific', { sign: 'ع' })).toBe('(ع)')
+    expect(build('honorific', { sign: 'قدس سره' })).toBe('(قدس سره)')
+    expect(build('spoiler', { text: 'راز متن' })).toBe('||راز متن||')
+    expect(build('sticker', { emoji: '😂\n./custom.png' })).toBe('😂![استیکر](./custom.png)')
+    expect(build('sticker', { emoji: '😂\n😂\n🙂' })).toBe('😂😂🙂')
     expect(build('accordion', { title: 'پرسش', text: 'پاسخ', open: 'true' })).toBe('\n:::accordion\n:::item{title="پرسش" open}\nپاسخ\n:::\n:::\n')
     expect(build('divider-text', { text: 'ادامه' })).toBe('\n--- ادامه ---\n')
   })
@@ -58,6 +62,12 @@ describe('the buttons of the editor', () => {
   it('offer every sticker of the site', () => {
     expect(STICKERS).toContain('😂')
     expect(STICKERS.length).toBeGreaterThan(5)
+  })
+})
+
+describe('wordRangeAt', () => {
+  it('selects only the clicked word without adjacent whitespace or punctuation', () => {
+    expect(wordRangeAt('سلام علیکم و رحمة', 7)).toEqual([5, 10])
   })
 })
 

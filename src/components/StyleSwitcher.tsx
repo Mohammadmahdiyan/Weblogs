@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMatch } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { Palette, RotateCcw } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useDismissibleDetails } from '../lib/useDismissibleDetails'
@@ -19,7 +19,8 @@ import {
  * the saved choice applies to the whole site and is remembered in this browser.
  */
 export function StyleSwitcher() {
-  const onArticle = useMatch('/blog/*') !== null || useMatch('/media/*') !== null || useMatch('/books/*') !== null
+  const location = useLocation()
+  const onArticle = /^\/(blog|media|books)(\/|$)/.test(location.pathname)
   const detailsRef = useRef<HTMLDetailsElement>(null)
   const [settings, setSettings] = useState<AppearanceSettings>(loadAppearance)
 

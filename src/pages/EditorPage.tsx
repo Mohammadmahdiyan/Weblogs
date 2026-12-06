@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, Copy, Download, Folder, FolderPlus, Lock, Pencil, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Download, Folder, FolderPlus, Lock, Pencil, Trash2, Upload, X } from 'lucide-react'
 import { siteCollections, type CollectionId } from '../lib/collections'
 import {
   articleDirectory,
@@ -11,6 +11,7 @@ import {
   exportEntries,
   isValidSegment,
   normalizeSegment,
+  parseMarkdownDocument,
   safeFileName,
   zipFileName,
   type ArticleSettings,
@@ -49,7 +50,7 @@ function loadDraft(): Draft {
   }
 }
 
-const COLLECTION_LABELS: Record<CollectionId, string> = { media: 'وبلاگ (media)', books: 'کتاب‌ها (books)' }
+const COLLECTION_LABELS: Record<CollectionId, string> = { media: 'مقاله', books: 'کتاب (books)' }
 
 const FIELD =
   'w-full rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--info)]'
@@ -57,7 +58,7 @@ const BUTTON =
   'inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-alt)] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]'
 const PRIMARY = `${BUTTON} !border-[var(--brand)] !bg-[var(--brand)] !text-[var(--brand-contrast)]`
 const ICON_BUTTON =
-  'inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)]'
+  'inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]'
 
 /** Replaces the folder `from` (`media/a/b`) by `to` in a list of such keys, for the folders inside it as well. */
 const renamePrefix = (keys: readonly string[], from: string, to: string): string[] =>
@@ -71,10 +72,28 @@ export function EditorPage() {
   const [assets, setAssets] = useState<Record<string, { file: File; url: string }>>({})
   const assetsRef = useRef(assets)
   const [exportNote, setExportNote] = useState('')
+  const [editPicker, setEditPicker] = useState(false)
+  const [editNote, setEditNote] = useState('')
+  const mdFileRef = useRef<HTMLInputElement>(null)
+  const editDialogRef = useRef<HTMLDivElement>(null)
+  const renameInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     document.title = 'ساخت مقالهٔ جدید (md)'
+    if (new URLSearchParams(window.location.search).get('edit') === '1') setEditPicker(true)
   }, [])
+
+  useEffect(() => {
+    if (!editPicker) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    editDialogRef.current?.querySelector<HTMLElement>('button')?.focus()
+    return () => previous?.focus()
+  }, [editPicker])
+
+  useEffect(() => {
+    renameInputRef.current?.focus()
+    renameInputRef.current?.select()
+  }, [renaming?.key])
 
   useEffect(() => {
     try {
@@ -114,6 +133,45 @@ export function EditorPage() {
     const name = safeFileName(file.name, new Set(Object.keys(assetsRef.current)))
     putAsset(name, file)
     return `./${name}`
+  }
+  function importMarkdown(markdown: string, fileName?: string, destination?: { collection: CollectionId; path: string[]; folder: string }) {
+    const parsed = parseMarkdownDocument(markdown)
+    const name = fileName?.replace(/\.md$/i, '')
+    setDraft((previous) => ({
+      ...previous,
+      step: 2,
+      ...(destination
+        ? { collection: destination.collection, path: destination.path, folder: destination.folder }
+        : { folder: name && isValidSegment(normalizeSegment(name)) ? normalizeSegment(name) : previous.folder }),
+      settings: parsed.settings,
+      body: parsed.body,
+    }))
+    setEditPicker(false)
+    setEditNote('')
+  }
+  async function importMarkdownFile(file: File) {
+    try {
+      await importMarkdown(await file.text(), file.name)
+    } catch {
+      setEditNote('خواندن فایل md ممکن نشد.')
+    }
+  }
+  async function openExistingArticle(article: ArticleOption) {
+    setEditNote('')
+    try {
+      const [route, ...parts] = article.path.replace(/^\//, '').split('/')
+      if ((route !== 'media' && route !== 'books') || parts.length === 0) throw new Error('Invalid article route')
+      const loader = siteCollections[route].bodies[parts.join('/')]
+      if (!loader) throw new Error(`No source available for ${article.path}`)
+      const body = await loader()
+      importMarkdown(body.default, undefined, {
+        collection: route,
+        path: parts.slice(0, -1),
+        folder: parts[parts.length - 1],
+      })
+    } catch {
+      setEditNote('این مقاله در فایل‌بندی فعلی قابل خواندن نبود؛ فایل md را از رایانه انتخاب کنید.')
+    }
   }
   const coverName = Object.keys(assets).find((name) => /^cover\.[a-z0-9]+$/.test(name))
   function chooseCover(file: File | undefined) {
@@ -254,7 +312,35 @@ export function EditorPage() {
 
   // ───────────── the page
   return (
-    <section dir="rtl" className="mx-auto w-full max-w-5xl px-4 py-8 text-[var(--text)]">
+    <section
+      dir="rtl"
+      onKeyDown={(event) => {
+        if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'n' && draft.step === 1) {
+          event.preventDefault()
+          addFolder()
+        }
+        if (event.key === 'F2') {
+          event.preventDefault()
+          const current = event.target instanceof HTMLElement ? event.target.closest('li') : null
+          const renameButton = current?.querySelector<HTMLButtonElement>('button[aria-label^="تغییر نام"]')
+          if (renameButton) {
+            renameButton.click()
+            return
+          }
+          const input = event.currentTarget.querySelector<HTMLInputElement>('input[aria-label="نام پوشه"]')
+          if (input) {
+            input.focus()
+            input.select()
+          }
+        }
+        if (event.key === 'Escape' && renaming) {
+          event.preventDefault()
+          setRenaming(null)
+          setRenameError('')
+        }
+      }}
+      className="mx-auto w-full max-w-5xl px-4 py-8 text-[var(--text)]"
+    >
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="m-0 text-2xl font-bold">ساخت مقالهٔ جدید (فایل md)</h1>
@@ -262,9 +348,15 @@ export function EditorPage() {
             مسیر را انتخاب کنید، تنظیمات را بنویسید، متن را با دکمه‌ها بنویسید و یک فایل zip بگیرید که <code dir="ltr">content/…/index.md</code> داخلش است.
           </p>
         </div>
-        <Link to="/" className={BUTTON}>
-          بازگشت به سایت
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setEditPicker(true)} className={BUTTON} aria-label="ویرایش مقالهٔ موجود یا فایل md">
+            <Pencil aria-hidden="true" className="size-4" />
+            ویرایش مقاله
+          </button>
+          <Link to="/" className={BUTTON}>
+            بازگشت به سایت
+          </Link>
+        </div>
       </header>
 
       <ol className="m-0 mb-6 flex list-none flex-wrap gap-2 p-0" aria-label="مرحله‌ها">
@@ -287,6 +379,72 @@ export function EditorPage() {
           )
         })}
       </ol>
+
+      {editPicker && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="presentation" onMouseDown={() => setEditPicker(false)}>
+          <div
+            ref={editDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-article-dialog-title"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setEditPicker(false)
+                return
+              }
+              if (event.key !== 'Tab') return
+              const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])'))
+              if (focusable.length === 0) return
+              const first = focusable[0]
+              const last = focusable[focusable.length - 1]
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault()
+                last.focus()
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault()
+                first.focus()
+              }
+            }}
+            dir="rtl"
+            onMouseDown={(event) => event.stopPropagation()}
+            className="grid max-h-[85vh] w-full max-w-2xl gap-4 overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-[var(--shadow-card)]"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="edit-article-dialog-title" className="m-0 text-lg font-bold">ویرایش مقالهٔ موجود</h2>
+              <button type="button" onClick={() => setEditPicker(false)} aria-label="بستن" className={ICON_BUTTON}><X aria-hidden="true" className="size-5" /></button>
+            </div>
+            <button
+              type="button"
+              className={BUTTON}
+              onClick={() => mdFileRef.current?.click()}
+            >
+              <Upload aria-hidden="true" className="size-4" />
+              انتخاب فایل md از رایانه
+            </button>
+            <input
+              ref={mdFileRef}
+              type="file"
+              hidden
+              accept=".md,text/markdown,text/plain"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void importMarkdownFile(file)
+              }}
+            />
+            <p className="m-0 text-sm text-[var(--text-secondary)]">یا یک مقالهٔ فعلی را انتخاب کنید:</p>
+            <div className="grid max-h-64 gap-1 overflow-y-auto">
+              {articles.map((article) => (
+                <button key={article.path} type="button" onClick={() => void openExistingArticle(article)} className="flex min-w-0 items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] px-3 py-2 text-start text-sm hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]">
+                  <span className="min-w-0 truncate">{article.title}</span>
+                  <span dir="ltr" className="max-w-[45%] break-all text-xs text-[var(--text-secondary)]">{article.path}</span>
+                </button>
+              ))}
+            </div>
+            {editNote && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{editNote}</p>}
+          </div>
+        </div>
+      )}
 
       {/* ───────── 1. the path */}
       {draft.step === 1 && (
@@ -346,11 +504,23 @@ export function EditorPage() {
                             }}
                           >
                             <input
+                              ref={renameInputRef}
                               autoFocus
                               dir="ltr"
                               value={renaming.value}
                               aria-label="نام پوشه"
-                              onChange={(event) => setRenaming({ key, value: event.target.value })}
+                              onChange={(event) => setRenaming({ key, value: event.target.value.replace(/ /g, '-') })}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                  commitRename()
+                                }
+                                if (event.key === 'Escape') {
+                                  event.preventDefault()
+                                  setRenaming(null)
+                                  setRenameError('')
+                                }
+                              }}
                               className={`${FIELD} max-w-xs`}
                             />
                             <button type="submit" className={ICON_BUTTON} aria-label="ذخیرهٔ نام">
@@ -395,8 +565,11 @@ export function EditorPage() {
                 <div>
                   <button type="button" className={BUTTON} onClick={addFolder}>
                     <FolderPlus aria-hidden="true" className="size-4" />
-                    پوشهٔ جدید (New folder)
+                    ایجاد پوشهٔ والد
                   </button>
+                  <p className="m-0 mt-2 text-xs text-[var(--text-secondary)]">
+                    این پوشه برای دسته‌بندی مقاله است؛ پوشهٔ خود مقاله را در بخش جداگانهٔ پایین وارد کنید. میانبرها: Ctrl+Shift+N برای پوشهٔ تازه و F2 برای تغییر نام.
+                  </p>
                 </div>
               </>
             )}
@@ -415,7 +588,7 @@ export function EditorPage() {
                 value={draft.folder}
                 placeholder="my-article"
                 aria-label="نام پوشهٔ مقاله"
-                onChange={(event) => update({ folder: event.target.value })}
+                onChange={(event) => update({ folder: event.target.value.replace(/ /g, '-') })}
                 onBlur={() => update({ folder: normalizeSegment(draft.folder) })}
                 className={`${FIELD} max-w-sm`}
               />
@@ -445,9 +618,11 @@ export function EditorPage() {
             {!titleValid && <span className="text-xs text-[var(--text-secondary)]">فقط این یکی واجب است؛ بقیه اختیاری‌اند. عنوان اولین خط <code dir="ltr">#</code> مقاله می‌شود.</span>}
           </div>
 
-          <p className="m-0 text-sm text-[var(--text-secondary)]">
-            اختیاری‌ها در بالای فایل، بین دو خط <code dir="ltr">---</code> نوشته می‌شوند:
-          </p>
+          <details className="grid gap-4 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3">
+            <summary className="cursor-pointer text-sm font-semibold">تنظیمات بیشتر و اختیاری</summary>
+            <p className="m-0 mt-3 text-sm text-[var(--text-secondary)]">
+              اختیاری‌ها در بالای فایل، بین دو خط <code dir="ltr">---</code> نوشته می‌شوند:
+            </p>
 
           <div className="grid gap-1">
             <label htmlFor="setting-tags" className="text-sm font-semibold">برچسب‌ها (tags)</label>
@@ -502,7 +677,12 @@ export function EditorPage() {
             </div>
             <div className="grid gap-1">
               <label htmlFor="setting-lang" className="text-sm font-semibold">زبان (lang)</label>
-              <input id="setting-lang" dir="ltr" value={draft.settings.lang} placeholder="fa" onChange={(event) => updateSettings({ lang: event.target.value })} className={FIELD} />
+              <select id="setting-lang" dir="ltr" value={draft.settings.lang} onChange={(event) => updateSettings({ lang: event.target.value })} className={FIELD}>
+                <option value="">پیش‌فرض</option>
+                <option value="fa">فارسی (fa)</option>
+                <option value="en">English (en)</option>
+                <option value="ar">العربية (ar)</option>
+              </select>
             </div>
             <div className="grid gap-1">
               <label htmlFor="setting-dir" className="text-sm font-semibold">جهت (dir)</label>
@@ -550,6 +730,7 @@ export function EditorPage() {
             <input type="checkbox" checked={draft.settings.hidden} onChange={(event) => updateSettings({ hidden: event.target.checked })} />
             مقاله در سایت منتشرشده نمایش داده نشود (<code dir="ltr">show: false</code>)
           </label>
+          </details>
         </section>
       )}
 
