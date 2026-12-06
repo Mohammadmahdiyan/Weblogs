@@ -102,8 +102,8 @@ export const EDITOR_ELEMENTS: readonly EditorElement[] = [
     hint: '||متن||',
     action: {
       type: 'dialog',
-      fields: [{ name: 'text', label: 'متن سانسور', type: 'text', required: true, placeholder: 'متن قابل سانسور' }],
-      build: (v) => `||${v.text.trim()}||`,
+      fields: [{ name: 'text', label: 'متن سانسور', type: 'text', placeholder: 'متن قابل سانسور' }],
+      build: (v) => buildSpoiler(v.text ?? '', 'default'),
     },
   },
   {
@@ -144,14 +144,14 @@ export const EDITOR_ELEMENTS: readonly EditorElement[] = [
   {
     id: 'honorific',
     group: 'text',
-    label: 'ذکر و درود',
+    label: 'دعا و لقب',
     hint: '(ص) (ع) (جل جلاله)',
     action: {
       type: 'dialog',
       fields: [
         {
           name: 'sign',
-          label: 'عبارت افتخاری',
+          label: 'دعا و لقب',
           type: 'select',
           options: Object.entries(honorifics).map(([sign, honorific]) => ({
             value: sign,
@@ -549,6 +549,52 @@ export function trimSelection(value: string, start: number, end: number): [numbe
   return [trimmedStart, trimmedEnd]
 }
 
+export function wrapSelection(
+  value: string,
+  start: number,
+  end: number,
+  before: string,
+  after: string,
+  placeholder = '',
+): Edit {
+  const [trimmedStart, trimmedEnd] = trimSelection(value, start, end)
+  const selected = value.slice(trimmedStart, trimmedEnd) || placeholder
+  const text = `${before}${selected}${after}`
+  return replaceRange(value, trimmedStart, trimmedEnd, text, [before.length, before.length + selected.length])
+}
+
+export function quoteSelection(value: string, start: number, end: number): Edit {
+  const [trimmedStart, trimmedEnd] = trimSelection(value, start, end)
+  if (trimmedStart === trimmedEnd) return { value, start: trimmedStart, end: trimmedEnd }
+  const lineStart = value.lastIndexOf('\n', trimmedStart - 1) + 1
+  const nextNewline = value.indexOf('\n', trimmedEnd)
+  const lineEnd = nextNewline < 0 ? value.length : nextNewline
+  const selectedLines = value.slice(lineStart, lineEnd).split('\n')
+  const quoted = selectedLines.map((line) => `> ${line}`).join('\n')
+  return replaceRange(value, lineStart, lineEnd, quoted, [trimmedStart - lineStart + 2, trimmedEnd - lineStart + (selectedLines.length * 2)])
+}
+
+export function buildLink(text: string, url: string): string {
+  return `[${text}](${url.trim().replace(/[()]/g, (character) => encodeURIComponent(character))})`
+}
+
+export function isValidEditorLinkTarget(value: string): boolean {
+  const target = value.trim()
+  return /^(?:https?:\/\/|mailto:|tg:)/i.test(target) || (/^\/(?!\/)/.test(target) && !/[\s\\]/.test(target))
+}
+
+export function buildTooltip(text: string, hint: string): string {
+  return `:tooltip[${text.trim()}]${attributes({ text: hint })}`
+}
+
+export type SpoilerMode = 'default' | 'custom' | 'none'
+
+export function buildSpoiler(text: string, mode: SpoilerMode, animationText = ''): string {
+  const content = text.trim()
+  if (mode === 'default') return `||${content}||`
+  return `||${content}||{متن انیمیشن:${mode === 'custom' ? animationText.trim() : ''}}`
+}
+
 /** Writes `text` over the selection `[start, end)`; `select` tells what to select afterwards (relative to the new text). */
 export function replaceRange(value: string, start: number, end: number, text: string, select?: [number, number]): Edit {
   const next = value.slice(0, start) + text + value.slice(end)
@@ -558,10 +604,7 @@ export function replaceRange(value: string, start: number, end: number, text: st
 /** `wrap`, `prefix` and `snippet` need no form: this applies them. (`dialog` elements are applied with their built text.) */
 export function applyAction(action: Exclude<ElementAction, { type: 'dialog' }>, value: string, start: number, end: number): Edit {
   if (action.type === 'wrap') {
-    const [trimmedStart, trimmedEnd] = trimSelection(value, start, end)
-    const selected = value.slice(trimmedStart, trimmedEnd) || action.placeholder
-    const text = `${action.before}${selected}${action.after}`
-    return replaceRange(value, trimmedStart, trimmedEnd, text, [action.before.length, action.before.length + selected.length])
+    return wrapSelection(value, start, end, action.before, action.after, action.placeholder)
   }
   if (action.type === 'snippet') return replaceRange(value, start, end, action.text)
   // prefix: whole lines that the selection touches

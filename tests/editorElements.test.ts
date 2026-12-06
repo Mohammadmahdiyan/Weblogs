@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EDITOR_ELEMENTS, STICKERS, applyAction, attributes, elementById, trimSelection, wordRangeAt, type Values } from '../src/lib/editorElements.ts'
+import { EDITOR_ELEMENTS, STICKERS, applyAction, attributes, buildLink, buildSpoiler, buildTooltip, elementById, quoteSelection, trimSelection, wordRangeAt, wrapSelection, type Values } from '../src/lib/editorElements.ts'
 
 const build = (id: string, values: Values): string => {
   const element = elementById(id)
@@ -104,6 +104,29 @@ describe('applyAction', () => {
     const empty = applyAction(action('bold'), '', 0, 0)
     expect(empty.value).toBe('**متن پررنگ**')
     expect(empty.value.slice(empty.start, empty.end)).toBe('متن پررنگ')
+  })
+
+  describe('selection formatting helpers', () => {
+    it('wraps the trimmed selection and preserves surrounding whitespace', () => {
+      expect(wrapSelection('سلام علیکم و رحمة', 4, 11, '**', '**').value).toBe('سلام **علیکم** و رحمة')
+    })
+
+    it('prefixes all selected lines as a quote while keeping unselected text', () => {
+      expect(quoteSelection('پیش\nیک\nدو\nپس', 4, 9).value).toBe('پیش\n> یک\n> دو\nپس')
+      expect(quoteSelection('سلام', 0, 0).value).toBe('سلام')
+    })
+
+    it('builds a link and tooltip using the site syntax', () => {
+      expect(buildLink('متن انتخاب‌شده', 'https://example.com/a')).toBe('[متن انتخاب‌شده](https://example.com/a)')
+      expect(buildLink('متن', '/media/article')).toBe('[متن](/media/article)')
+      expect(buildTooltip('واژه', 'معنی "واژه"')).toBe(':tooltip[واژه]{text="معنی \'واژه\'"}')
+    })
+
+    it('builds spoilers for default, custom, and no animation text', () => {
+      expect(buildSpoiler(' راز ', 'default')).toBe('||راز||')
+      expect(buildSpoiler('راز', 'custom', 'اقرأ')).toBe('||راز||{متن انیمیشن:اقرأ}')
+      expect(buildSpoiler('راز', 'none')).toBe('||راز||{متن انیمیشن:}')
+    })
   })
 
   it('wraps only the non-whitespace selection and leaves spaces outside', () => {

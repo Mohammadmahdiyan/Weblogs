@@ -1,9 +1,10 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent, type MouseEvent } from 'react'
 import { Upload, X } from 'lucide-react'
-import { STICKERS, type EditorElement, type Field, type Values } from '../../lib/editorElements'
+import { STICKERS, type Edit, type EditorElement, type Field, type Values } from '../../lib/editorElements'
 import { Button, Field as FormField, IconButton, Modal } from './ui'
 import { checkboxClassName, controlClassName } from './ui.styles'
 import { normalizeDoubleClickSelection } from './textSelection'
+import { EditorSelectionToolbar } from './EditorSelectionToolbar'
 
 export interface ArticleOption {
   /** `/media/slug` or `/books/slug`: what a link to the article starts with. */
@@ -57,6 +58,9 @@ export function ElementDialog({
   )
   const [error, setError] = useState('')
   const [emojiWarning, setEmojiWarning] = useState('')
+  const [toolbarField, setToolbarField] = useState('')
+  const [toolbarTextarea, setToolbarTextarea] = useState<HTMLTextAreaElement | null>(null)
+  const [toolbarSelection, setToolbarSelection] = useState<[number, number]>([0, 0])
   const fields = useMemo(() => action.fields.filter((field) => isVisible(field, values, hasKind)), [action.fields, values, hasKind])
 
   const set = (name: string, value: string) => setValues((previous) => ({ ...previous, [name]: value }))
@@ -111,7 +115,19 @@ export function ElementDialog({
     return (
       <FormField key={field.name} label={field.label} htmlFor={id} hint={field.hint} required={required}>
         {field.type === 'textarea' && (
-          <textarea id={id} rows={4} value={value} placeholder={field.placeholder} onChange={(event) => set(field.name, event.target.value)} className={controlClassName} />
+          <textarea
+            id={id}
+            rows={4}
+            value={value}
+            placeholder={field.placeholder}
+            onFocus={(event) => { setToolbarField(field.name); setToolbarTextarea(event.currentTarget) }}
+            onSelect={(event) => {
+              const target = event.currentTarget
+              setToolbarSelection([target.selectionStart, target.selectionEnd])
+            }}
+            onChange={(event) => set(field.name, event.target.value)}
+            className={controlClassName}
+          />
         )}
         {(field.type === 'text' || field.type === 'number') && (
           <input
@@ -205,6 +221,14 @@ export function ElementDialog({
       {element.hint && <p dir="ltr" className="mb-4 mt-0 text-xs text-[var(--text-secondary)]">{element.hint}</p>}
       <form onSubmit={submit} onDoubleClickCapture={(event) => normalizeDoubleClickSelection(event.target)} className="grid gap-4">
         {fields.map(renderField)}
+        {toolbarTextarea && toolbarField && (
+          <EditorSelectionToolbar
+            textarea={toolbarTextarea}
+            selection={toolbarSelection}
+            articles={articles}
+            onReplace={(edit: Edit) => set(toolbarField, edit.value)}
+          />
+        )}
         {error && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary">افزودن به متن</Button>

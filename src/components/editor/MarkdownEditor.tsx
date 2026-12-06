@@ -1,12 +1,14 @@
 import { Fragment, memo, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react'
-import { ArrowDown, ArrowUp, Clipboard, Copy, GripVertical, Link2, Plus, Quote, Scissors, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Search, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
-import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, elementById, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
+import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
+import { honorifics } from '../../lib/honorifics'
 import { MarkdownRenderer } from '../MarkdownRenderer'
 import { ElementDialog, type ArticleOption } from './ElementDialog'
 import { Button, IconButton, Modal } from './ui'
 import { normalizeDoubleClickSelection } from './textSelection'
+import { EditorSelectionToolbar, type SelectionPopover } from './EditorSelectionToolbar'
 import { controlClassName } from './ui.styles'
 
 const GROUPS = Object.keys(GROUP_LABELS) as GroupId[]
@@ -47,6 +49,10 @@ export function MarkdownEditor({
   const [codeCopied, setCodeCopied] = useState(false)
   const [hoveredBlock, setHoveredBlock] = useState<number | null>(null)
   const [pendingBlock, setPendingBlock] = useState<number | null>(null)
+  const [requestedPopover, setRequestedPopover] = useState<SelectionPopover>(null)
+  const [honorificOpen, setHonorificOpen] = useState(false)
+  const [honorificSearch, setHonorificSearch] = useState('')
+  const [toolbarTextarea, setToolbarTextarea] = useState<HTMLTextAreaElement | null>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const blockRefs = useRef(new Map<number, HTMLTextAreaElement>())
   const pendingRef = useRef<HTMLTextAreaElement>(null)
@@ -54,6 +60,15 @@ export function MarkdownEditor({
   const blocks = useMemo(() => splitIntoBlocks(value), [value])
   const renderedBlocks = useMemo(() => splitIntoBlocks(previewValue), [previewValue])
   const visible = useMemo(() => EDITOR_ELEMENTS.filter((element) => element.group === group), [group])
+  const honorificOptions = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; file: string }>()
+    for (const [key, config] of Object.entries(honorifics)) {
+      const signature = `${config.file}\u0000${config.label}`
+      const current = groups.get(signature)
+      if (!current || key.length < current.key.length) groups.set(signature, { key, label: config.label, file: config.file })
+    }
+    return [...groups.values()].filter((item) => `${item.key} ${item.label}`.toLocaleLowerCase().includes(honorificSearch.trim().toLocaleLowerCase()))
+  }, [honorificSearch])
 
   const getRange = (): [number, number] => activeSelection
 
@@ -66,6 +81,7 @@ export function MarkdownEditor({
     setActiveBlock(index)
     requestAnimationFrame(() => {
       const textarea = blockRefs.current.get(index)
+      setToolbarTextarea(textarea ?? null)
       textarea?.focus()
       resizeTextarea(textarea ?? null)
       textarea?.setSelectionRange(textarea.value.length, textarea.value.length)
@@ -98,6 +114,7 @@ export function MarkdownEditor({
     setActiveBlock(targetIndex)
     requestAnimationFrame(() => {
       const textarea = blockRefs.current.get(targetIndex)
+      setToolbarTextarea(textarea ?? null)
       textarea?.focus()
       const position = direction < 0 ? textarea?.value.length ?? 0 : 0
       textarea?.setSelectionRange(position, position)
@@ -129,6 +146,7 @@ export function MarkdownEditor({
     setActiveBlock(nextIndex)
     requestAnimationFrame(() => {
       const textarea = blockRefs.current.get(nextIndex)
+      setToolbarTextarea(textarea ?? null)
       textarea?.focus()
       if (textarea) {
         resizeTextarea(textarea)
@@ -180,6 +198,7 @@ export function MarkdownEditor({
     const newStart = nextBlocks[index]?.start ?? start
     requestAnimationFrame(() => {
       const textarea = blockRefs.current.get(index)
+      setToolbarTextarea(textarea ?? null)
       textarea?.focus()
       if (textarea) {
         resizeTextarea(textarea)
@@ -215,6 +234,48 @@ export function MarkdownEditor({
     insertTextAfter(active ?? blocks.length - 1, edit.value.replace(/^\r?\n+|\r?\n+$/g, ''))
   }
 
+  function handleElementClick(element: EditorElement) {
+    if (element.id === 'spoiler') {
+      if (activeBlock === null && blocks.length) beginEdit(0)
+      setRequestedPopover('spoiler')
+      setHonorificOpen(false)
+      return
+    }
+    if (element.id === 'honorific') {
+      setHonorificOpen((open) => !open)
+      setHonorificSearch('')
+      setRequestedPopover(null)
+      return
+    }
+    run(element)
+  }
+
+  function insertHonorific(key: string) {
+    const text = `(${key})`
+    if (activeBlock !== null) {
+      const block = blocks[activeBlock]
+      if (block) {
+        const start = Math.max(0, activeSelection[0] - block.start)
+        const end = Math.max(start, activeSelection[1] - block.start)
+        const edit = replaceRange(block.text, start, end, text)
+        commit(replaceRange(value, block.start, block.end, edit.value, [edit.start, edit.start]), block.start, activeBlock)
+      }
+    } else {
+      insertTextAfter(blocks.length - 1, text)
+    }
+    setHonorificOpen(false)
+  }
+
+  const toolbarBlock = activeBlock === null ? undefined : blocks[activeBlock]
+  const toolbarSelection: [number, number] = toolbarBlock
+    ? [Math.max(0, activeSelection[0] - toolbarBlock.start), Math.max(0, activeSelection[1] - toolbarBlock.start)]
+    : [0, 0]
+
+  function applyToolbarEdit(edit: Edit) {
+    if (activeBlock === null || !toolbarBlock) return
+    commit(replaceRange(value, toolbarBlock.start, toolbarBlock.end, edit.value, [edit.start, edit.end]), toolbarBlock.start, activeBlock)
+  }
+
   function updateSelection(index: number, event: SyntheticEvent<HTMLTextAreaElement>) {
     const textarea = event.currentTarget
     const block = blocks[index]
@@ -230,17 +291,6 @@ export function MarkdownEditor({
     setActiveSelection([block.start + textarea.selectionStart, block.start + textarea.selectionEnd])
   }
 
-  async function copySelection() {
-    const [start, end] = getRange()
-    if (end <= start) return
-    try {
-      await navigator.clipboard.writeText(value.slice(start, end))
-      toast.success('متن انتخاب‌شده کپی شد.')
-    } catch {
-      toast.error('دسترسی به کلیپ‌بورد ممکن نشد؛ از میانبر کپی مرورگر استفاده کنید.')
-    }
-  }
-
   async function copyCode() {
     try {
       await navigator.clipboard.writeText(fullMarkdown)
@@ -253,48 +303,12 @@ export function MarkdownEditor({
     }
   }
 
-  async function cutSelection() {
-    const [start, end] = getRange()
-    if (end <= start) return
-    try {
-      await navigator.clipboard.writeText(value.slice(start, end))
-    } catch {
-      toast.error('برش انجام نشد؛ دسترسی به کلیپ‌بورد ممکن نیست.')
-      return
-    }
-    onChange(replaceRange(value, start, end, '').value)
-    toast.success('متن انتخاب‌شده بریده شد.')
-  }
-
-  async function pasteSelection() {
-    const [start, end] = getRange()
-    try {
-      const pasted = await navigator.clipboard.readText()
-      onChange(replaceRange(value, start, end, pasted).value)
-    } catch {
-      toast.error('دسترسی به کلیپ‌بورد ممکن نشد؛ از میانبر جایگذاری مرورگر استفاده کنید.')
-    }
-  }
-
-  async function openLinkDialog() {
-    const link = elementById('link')
-    if (!link) return
-    let clipboardUrl = ''
-    try {
-      const clipboard = await navigator.clipboard.readText()
-      if (/^https?:\/\//.test(clipboard.trim())) clipboardUrl = clipboard.trim()
-    } catch {
-      // Clipboard access can be denied by the browser.
-    }
-    const [start, end] = getRange()
-    setDialog({ element: link, start, end, initialValues: { kind: 'url', url: clipboardUrl } })
-  }
-
   function handleBlockKeyDown(index: number, event: KeyboardEvent<HTMLTextAreaElement>) {
     const textarea = event.currentTarget
     if (event.key === 'Escape' || (event.ctrlKey && event.key === 'Enter')) {
       event.preventDefault()
       setActiveBlock(null)
+      setToolbarTextarea(null)
       return
     }
     if (event.key === 'ArrowUp' && textarea.selectionStart === 0 && textarea.selectionEnd === 0) {
@@ -317,6 +331,7 @@ export function MarkdownEditor({
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setActiveBlock(null)
       setPendingBlock(null)
+      setToolbarTextarea(null)
     }
   }
 
@@ -333,11 +348,47 @@ export function MarkdownEditor({
         </div>
         <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label={GROUP_LABELS[group]}>
           {visible.map((element) => (
-            <Button key={element.id} type="button" size="sm" onClick={() => run(element)} title={element.hint}>
+            <Button key={element.id} type="button" size="sm" onClick={() => handleElementClick(element)} title={element.hint}>
               {element.label}
             </Button>
           ))}
         </div>
+        {honorificOpen && (
+          <div role="dialog" aria-label="دعا و لقب" className="absolute end-2 top-full z-[70] mt-2 grid max-h-[min(70vh,28rem)] w-[min(24rem,calc(100vw-2rem))] grid-rows-[auto_auto_minmax(0,1fr)] gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-3 text-[var(--text)] shadow-[var(--shadow-card)]">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-sm">دعا و لقب</strong>
+              <IconButton label="بستن فهرست دعا و لقب" className="size-8 min-h-8" onClick={() => setHonorificOpen(false)}><X aria-hidden="true" className="size-4" /></IconButton>
+            </div>
+            <label className="relative block">
+              <span className="sr-only">جست‌وجو در دعا و لقب</span>
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-secondary)]" />
+              <input
+                autoFocus
+                type="search"
+                value={honorificSearch}
+                onChange={(event) => setHonorificSearch(event.target.value)}
+                placeholder="جست‌وجو…"
+                className="min-h-10 w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] ps-9 pe-3 text-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
+              />
+            </label>
+            <div className="grid content-start gap-1 overflow-y-auto" role="listbox" aria-label="همهٔ دعاها و لقب‌ها">
+              {honorificOptions.length ? honorificOptions.map((item) => (
+                <button
+                  key={`${item.file}-${item.label}`}
+                  type="button"
+                  role="option"
+                  aria-label={`${item.key} — ${item.label}`}
+                  onClick={() => insertHonorific(item.key)}
+                  className="flex min-h-11 items-center gap-3 rounded-[var(--radius-sm)] px-2 text-start text-sm hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
+                >
+                  <img src={`${import.meta.env.BASE_URL}honorifics/${item.file}`} alt="" className="size-8 shrink-0 object-contain" />
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  <span dir="auto" className="shrink-0 rounded bg-[var(--surface-alt)] px-2 py-1 font-mono text-xs">({item.key})</span>
+                </button>
+              )) : <p className="m-0 p-3 text-sm text-[var(--text-secondary)]">موردی پیدا نشد.</p>}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="blog-scope rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:p-6">
@@ -414,31 +465,16 @@ export function MarkdownEditor({
             )
           })}
         </div>
-        {activeBlock !== null && activeSelection[0] !== activeSelection[1] && (
-          <div role="toolbar" aria-label="عملیات روی متن انتخاب‌شده" className="flex flex-wrap gap-1">
-            <IconButton label="کپی متن انتخاب‌شده" onClick={() => void copySelection()}><Copy aria-hidden="true" className="size-4" /></IconButton>
-            <IconButton label="برش متن انتخاب‌شده" onClick={() => void cutSelection()}><Scissors aria-hidden="true" className="size-4" /></IconButton>
-            <IconButton label="جایگذاری از کلیپ‌بورد" onClick={() => void pasteSelection()}><Clipboard aria-hidden="true" className="size-4" /></IconButton>
-            <IconButton label="تبدیل به نقل‌قول" onClick={() => {
-              const quote = elementById('quote')
-              if (quote) run(quote)
-            }}><Quote aria-hidden="true" className="size-4" /></IconButton>
-            <Button variant="ghost" size="sm" onClick={() => {
-              const bold = elementById('bold')
-              if (bold) run(bold)
-            }} aria-label="پررنگ کردن"><b>ب</b></Button>
-            <Button variant="ghost" size="sm" onClick={() => {
-              const italic = elementById('italic')
-              if (italic) run(italic)
-            }} aria-label="کج کردن"><i>ک</i></Button>
-            <Button variant="ghost" size="sm" onClick={() => {
-              const strike = elementById('strike')
-              if (strike) run(strike)
-            }} aria-label="خط‌خورده کردن"><s>خ</s></Button>
-            <Button variant="ghost" size="sm" onClick={() => void openLinkDialog()}><Link2 aria-hidden="true" className="size-4" /> افزودن لینک</Button>
-          </div>
-        )}
       </div>
+
+      <EditorSelectionToolbar
+        textarea={toolbarTextarea}
+        selection={toolbarSelection}
+        articles={articles}
+        onReplace={applyToolbarEdit}
+        requestedPopover={requestedPopover}
+        onRequestHandled={() => setRequestedPopover(null)}
+      />
 
       {dialog && (
         <ElementDialog

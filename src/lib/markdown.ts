@@ -322,6 +322,22 @@ const rehypeStripUnsafe = () => (tree: Root) => removeUnsafeMarkup(tree)
 
 /** Turns Telegram-style ||spoilers|| into a safe React component in Markdown text. */
 const remarkSpoilers: Plugin<[], MdastRoot> = () => (tree) => {
+  visit(tree, 'textDirective', (node, index, parent) => {
+    if (index === undefined || !parent || !('children' in parent) || !Array.isArray(parent.children)) return
+    const before = parent.children[index - 1]
+    const after = parent.children[index + 1]
+    if (
+      before?.type !== 'text' ||
+      after?.type !== 'text' ||
+      !before.value.endsWith('{متن انیمیشن') ||
+      !after.value.startsWith('}')
+    ) return
+    before.value += `:${node.name}${after.value}`
+    if (before.position && after.position) before.position.end = after.position.end
+    parent.children.splice(index, 2)
+    return index - 1
+  })
+
   visit(tree, 'text', (node, index, parent) => {
     if (
       index === undefined ||
@@ -524,11 +540,11 @@ export function createMarkdownProcessor(components: MarkdownComponents) {
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkDirective)
+    .use(remarkSpoilers)
     .use(remarkDividers)
     .use(remarkQuoteItems)
     .use(remarkQuoteLong)
     .use(remarkChat)
-    .use(remarkSpoilers)
     .use(remarkInlineExtras)
     .use(remarkHonorifics)
     .use(remarkClosingHeadings)
