@@ -12,6 +12,7 @@ import {
   isValidSegment,
   normalizeSegment,
   parseMarkdownDocument,
+  sanitizeSegmentWhileTyping,
   safeFileName,
   zipFileName,
   type ArticleSettings,
@@ -38,9 +39,9 @@ interface Draft {
 
 const DRAFT_KEY = 'md-editor-draft'
 
-const STEP_TITLES = ['مسیر', 'تنظیمات', 'نوشتن', 'خروجی'] as const
+const STEP_TITLES = ['انتخاب', 'تنظیمات', 'نوشتن', 'خروجی'] as const
 const STEP_HELPERS = [
-  'نوع محتوا و جای قرارگیری پوشهٔ مقاله را مشخص کنید.',
+  'نوع نوشته و دسته‌بندی آن را انتخاب کنید.',
   'عنوان را وارد کنید؛ اطلاعات تکمیلی را فقط در صورت نیاز باز کنید.',
   'متن را بنویسید و نتیجه را در پیش‌نمایش ببینید.',
   'ساختار خروجی را بررسی و فایل‌های مقاله را دریافت کنید.',
@@ -59,7 +60,7 @@ function loadDraft(): Draft {
   }
 }
 
-const COLLECTION_LABELS: Record<CollectionId, string> = { media: 'مقاله', books: 'کتاب (books)' }
+const COLLECTION_LABELS: Record<CollectionId, string> = { media: 'مقاله', books: 'کتاب' }
 
 /** Replaces the folder `from` (`media/a/b`) by `to` in a list of such keys, for the folders inside it as well. */
 const renamePrefix = (keys: readonly string[], from: string, to: string): string[] =>
@@ -82,8 +83,9 @@ function EditorStepHeading({ step }: { step: Draft['step'] }) {
 
 export function EditorPage() {
   const [draft, setDraft] = useState<Draft>(loadDraft)
-  const [renaming, setRenaming] = useState<{ key: string; value: string } | null>(null)
+  const [renaming, setRenaming] = useState<{ key: string; value: string; removeOnCancel?: boolean } | null>(null)
   const [renameError, setRenameError] = useState('')
+  const [selectedFolder, setSelectedFolder] = useState('')
   const [tagText, setTagText] = useState('')
   const [assets, setAssets] = useState<Record<string, { file: File; url: string }>>({})
   const assetsRef = useRef(assets)
@@ -95,6 +97,9 @@ export function EditorPage() {
   const mdFileRef = useRef<HTMLInputElement>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const stepCardRef = useRef<HTMLDivElement>(null)
+  const folderSectionRef = useRef<HTMLElement>(null)
+  const articleFolderInputRef = useRef<HTMLInputElement>(null)
+  const choiceWasEmptyRef = useRef(!draft.collection)
   const initialStepRef = useRef(draft.step)
 
   useEffect(() => {
@@ -119,6 +124,22 @@ export function EditorPage() {
       renameInputRef.current?.select()
     }
   }, [renaming?.key])
+
+  useEffect(() => {
+    if (!draft.collection || !choiceWasEmptyRef.current) {
+      choiceWasEmptyRef.current = !draft.collection
+      return
+    }
+    choiceWasEmptyRef.current = false
+    const frame = window.requestAnimationFrame(() => {
+      folderSectionRef.current?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      })
+      folderSectionRef.current?.focus({ preventScroll: true })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [draft.collection])
 
   useEffect(() => {
     if (draft.step === initialStepRef.current) return
@@ -243,11 +264,41 @@ export function EditorPage() {
   const foldersHere = [...new Set([...existingHere, ...createdHere])].sort((first, second) => first.localeCompare(second))
 
   function addFolder() {
+    if (!collection) return
     let name = 'new-folder'
     for (let counter = 2; foldersHere.includes(name); counter += 1) name = `new-folder-${counter}`
-    update({ created: [...draft.created, `${currentKey}/${name}`] })
-    setRenaming({ key: `${currentKey}/${name}`, value: name })
+    const key = `${currentKey}/${name}`
+    update({ created: [...draft.created, key] })
+    setSelectedFolder(name)
+    setRenaming({ key, value: name, removeOnCancel: true })
     setRenameError('')
+  }
+
+  function cancelRename() {
+    if (!renaming) return
+    const isNewFolder = renaming.removeOnCancel === true
+    if (isNewFolder) {
+      update({ created: draft.created.filter((key) => key !== renaming.key && !key.startsWith(`${renaming.key}/`)) })
+      setSelectedFolder('')
+    }
+    setRenaming(null)
+    setRenameError('')
+    if (isNewFolder) {
+      window.requestAnimationFrame(() => folderSectionRef.current?.querySelector<HTMLButtonElement>('[data-new-folder-button]')?.focus())
+    }
+  }
+
+  function changeFolderName(value: string, caret: number) {
+    if (!renaming) return
+    const sanitized = sanitizeSegmentWhileTyping(value, caret)
+    setRenaming({ ...renaming, value: sanitized.value })
+    window.requestAnimationFrame(() => renameInputRef.current?.setSelectionRange(sanitized.caret, sanitized.caret))
+  }
+
+  function changeArticleFolder(value: string, caret: number) {
+    const sanitized = sanitizeSegmentWhileTyping(value, caret)
+    update({ folder: sanitized.value })
+    window.requestAnimationFrame(() => articleFolderInputRef.current?.setSelectionRange(sanitized.caret, sanitized.caret))
   }
 
   function commitRename() {
@@ -265,17 +316,36 @@ export function EditorPage() {
     const newKey = `${renaming.key.slice(0, renaming.key.lastIndexOf('/'))}/${newName}`
     const renamedPath = renamePrefix([[collection, ...draft.path].join('/')], renaming.key, newKey)[0].split('/').slice(1)
     update({ created: renamePrefix(draft.created, renaming.key, newKey), path: renamedPath })
+    setSelectedFolder(newName)
     setRenaming(null)
     setRenameError('')
+    focusFolder(newName)
   }
 
   function removeFolder(name: string) {
     const key = `${currentKey}/${name}`
     update({ created: draft.created.filter((item) => item !== key && !item.startsWith(`${key}/`)) })
+    if (selectedFolder === name) setSelectedFolder('')
   }
 
   function goTo(depth: number) {
     update({ path: draft.path.slice(0, depth) })
+    setSelectedFolder('')
+  }
+
+  function chooseCollection(id: CollectionId) {
+    update({ collection: id, path: [] })
+    setSelectedFolder('')
+    setRenaming(null)
+    setRenameError('')
+  }
+
+  function focusFolder(name: string) {
+    setSelectedFolder(name)
+    window.requestAnimationFrame(() => {
+      const buttons = Array.from(stepCardRef.current?.querySelectorAll<HTMLButtonElement>('[data-folder-name]') ?? [])
+      buttons.find((button) => button.dataset.folderName === name)?.focus()
+    })
   }
 
   const folderValid = isValidSegment(draft.folder)
@@ -311,6 +381,59 @@ export function EditorPage() {
   }, [markdown, assets])
   const directory = collection ? articleDirectory({ collection, path: draft.path, folder: draft.folder }) : ''
   const hasUnsavedContent = Boolean(draft.settings.title.trim() || draft.body.trim() || Object.keys(assets).length > 0)
+
+  function handleEditorKeydown(event: KeyboardEvent) {
+    if (draft.step !== 1 || (event.target instanceof HTMLElement && event.target.closest('[role="dialog"]'))) return
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+
+    if ((event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'n') || (event.altKey && event.key.toLowerCase() === 'n')) {
+      event.preventDefault()
+      addFolder()
+      return
+    }
+    if (event.key === 'F2') {
+      event.preventDefault()
+      const name = selectedFolder || foldersHere[0]
+      if (name && createdHere.includes(name)) {
+        setSelectedFolder(name)
+        setRenaming({ key: `${currentKey}/${name}`, value: name })
+        setRenameError('')
+      }
+      return
+    }
+    if (event.key === 'Escape' && renaming) {
+      event.preventDefault()
+      cancelRename()
+      return
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (foldersHere.length === 0) return
+      event.preventDefault()
+      const currentIndex = foldersHere.indexOf(selectedFolder)
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = currentIndex < 0
+        ? direction > 0 ? 0 : foldersHere.length - 1
+        : (currentIndex + direction + foldersHere.length) % foldersHere.length
+      focusFolder(foldersHere[nextIndex])
+      return
+    }
+    if (event.key === 'Enter' && selectedFolder && foldersHere.includes(selectedFolder)) {
+      event.preventDefault()
+      update({ path: [...draft.path, selectedFolder] })
+      setSelectedFolder('')
+      return
+    }
+    if (event.key === 'Backspace' && draft.path.length > 0) {
+      event.preventDefault()
+      goTo(draft.path.length - 1)
+    }
+  }
+
+  useEffect(() => {
+    window.addEventListener('keydown', handleEditorKeydown)
+    return () => window.removeEventListener('keydown', handleEditorKeydown)
+  })
 
   useEffect(() => {
     if (!hasUnsavedContent) return
@@ -393,29 +516,6 @@ export function EditorPage() {
     <>
       <main
         dir="rtl"
-        onKeyDown={(event) => {
-          if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'n' && draft.step === 1) {
-            event.preventDefault()
-            addFolder()
-          }
-          if (event.key === 'F2') {
-            event.preventDefault()
-            const current = event.target instanceof HTMLElement ? event.target.closest('li') : null
-            const renameButton = current?.querySelector<HTMLButtonElement>('button[aria-label^="تغییر نام"]')
-            if (renameButton) {
-              renameButton.click()
-              return
-            }
-            const input = event.currentTarget.querySelector<HTMLInputElement>('input[aria-label="نام پوشه"]')
-            input?.focus()
-            input?.select()
-          }
-          if (event.key === 'Escape' && renaming) {
-            event.preventDefault()
-            setRenaming(null)
-            setRenameError('')
-          }
-        }}
         className={`mx-auto w-full px-4 pb-8 pt-5 text-[var(--text)] sm:px-6 sm:pt-8 ${draft.step === 3 ? 'max-w-6xl' : 'max-w-4xl'}`}
       >
         <Card className="mb-5">
@@ -423,7 +523,7 @@ export function EditorPage() {
             <div className="min-w-0">
               <h1 className="m-0 text-xl font-extrabold leading-8 sm:text-2xl">ساخت و ویرایش مقاله</h1>
               <p className="m-0 mt-1 truncate text-sm leading-6 text-[var(--text-secondary)]">
-                مسیر را انتخاب کنید، بنویسید و خروجی مقاله را دریافت کنید.
+                نوع محتوای دلخواه را انتخاب کنید، بنویسید و خروجی آن را دریافت کنید.
               </p>
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -527,154 +627,221 @@ export function EditorPage() {
         <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
           <Card className="grid gap-6">
             <EditorStepHeading step={1} />
-            <section aria-label="انتخاب مسیر محتوا" className="grid gap-3">
-            <nav aria-label="مسیر انتخاب‌شده" dir="ltr" className="flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--surface-alt)] px-3 py-2 text-sm">
-              <Button type="button" variant="ghost" size="sm" className="min-h-8 px-1 text-[var(--info)]" onClick={() => update({ collection: '', path: [] })}>
-                content
-              </Button>
-              {collection && (
-                <>
-                  <span>/</span>
-                  <Button type="button" variant="ghost" size="sm" className="min-h-8 px-1 text-[var(--info)]" onClick={() => goTo(0)}>
-                    {collection}
-                  </Button>
-                </>
-              )}
-              {draft.path.map((segment, index) => (
-                <span key={`${segment}-${index}`} className="flex items-center gap-1">
-                  <span>/</span>
-                  <Button type="button" variant="ghost" size="sm" className="min-h-8 px-1 text-[var(--info)]" onClick={() => goTo(index + 1)}>
-                    {segment}
-                  </Button>
-                </span>
-              ))}
-            </nav>
-
-            {!collection ? (
-              <div className="grid gap-2 sm:grid-cols-2">
+            <section aria-labelledby="content-choice-heading" className="grid gap-3">
+              <h2 id="content-choice-heading" className="m-0 text-lg font-bold">چه چیزی اضافه می‌کنید؟</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
                 {(['media', 'books'] as const).map((id) => (
-                  <Button key={id} type="button" variant="secondary" size="lg" onClick={() => update({ collection: id, path: [] })} className="min-h-16 justify-start">
-                    {id === 'media' ? <FileText aria-hidden="true" className="size-5 text-[var(--brand)]" /> : <BookOpen aria-hidden="true" className="size-5 text-[var(--brand)]" />}
-                    {COLLECTION_LABELS[id]}
+                  <Button
+                    key={id}
+                    type="button"
+                    variant={collection === id ? 'primary' : 'secondary'}
+                    aria-pressed={collection === id}
+                    onClick={() => chooseCollection(id)}
+                    className="h-auto min-h-28 justify-start whitespace-normal p-4 text-start"
+                  >
+                    {id === 'media'
+                      ? <FileText aria-hidden="true" className="size-6 shrink-0" />
+                      : <BookOpen aria-hidden="true" className="size-6 shrink-0" />}
+                    <span className="grid gap-1">
+                      <span className="text-base font-bold">{COLLECTION_LABELS[id]}</span>
+                      <span className="text-xs font-normal leading-5">
+                        {id === 'media'
+                          ? 'یک نوشته با عنوان و متن؛ بدون صفحه‌بندی'
+                          : 'چند صفحه؛ هر صفحه یک فایل جدا'}
+                      </span>
+                    </span>
                   </Button>
                 ))}
               </div>
-            ) : (
+            </section>
+
+            {collection && (
               <>
-                <ul className="m-0 grid list-none gap-1 p-0">
-                  {foldersHere.length === 0 && <li className="text-sm text-[var(--text-secondary)]">این‌جا هنوز پوشه‌ای نیست؛ مقاله همین‌جا ساخته می‌شود، یا با «پوشهٔ جدید» یک پوشه بسازید.</li>}
-                  {foldersHere.map((name) => {
-                    const key = `${currentKey}/${name}`
-                    const isNew = createdHere.includes(name)
-                    const editing = renaming?.key === key
-                    return (
-                      <li key={name} className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] px-2 py-1">
-                        <Folder aria-hidden="true" className="size-4 shrink-0 text-[var(--brand)]" />
-                        {editing ? (
-                          <form
-                            className="flex flex-1 flex-wrap items-center gap-2"
-                            onSubmit={(event) => {
-                              event.preventDefault()
-                              commitRename()
-                            }}
-                          >
-                            <input
-                              ref={renameInputRef}
-                              autoFocus
-                              dir="ltr"
-                              value={renaming.value}
-                              aria-label="نام پوشه"
-                              onChange={(event) => setRenaming({ key, value: event.target.value.replace(/ /g, '-') })}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  event.preventDefault()
-                                  commitRename()
-                                }
-                                if (event.key === 'Escape') {
-                                  event.preventDefault()
-                                  setRenaming(null)
-                                  setRenameError('')
-                                }
-                              }}
-                              className={`${controlClassName} max-w-xs`}
-                            />
-                            <IconButton type="submit" label="ذخیرهٔ نام"><Check aria-hidden="true" className="size-4" /></IconButton>
-                            <IconButton label="لغو تغییر نام" onClick={() => { setRenaming(null); setRenameError('') }}><X aria-hidden="true" className="size-4" /></IconButton>
-                            {renameError && <span role="alert" className="text-xs text-[var(--danger)]">{renameError}</span>}
-                          </form>
-                        ) : (
-                          <>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              dir="ltr"
-                              onClick={() => update({ path: [...draft.path, name] })}
-                              className="min-w-0 flex-1 justify-start text-start"
-                            >
-                              {name}
-                              {isNew && <Badge tone="success" className="ms-2">جدید</Badge>}
-                            </Button>
-                            {isNew ? (
-                              <>
-                                <IconButton label={`تغییر نام ${name}`} onClick={() => { setRenaming({ key, value: name }); setRenameError('') }}><Pencil aria-hidden="true" className="size-4" /></IconButton>
-                                <IconButton label={`حذف ${name}`} onClick={() => removeFolder(name)}><Trash2 aria-hidden="true" className="size-4" /></IconButton>
-                              </>
-                            ) : (
-                              <span title="این پوشه از قبل در پروژه هست" className="px-2 text-[var(--text-secondary)]">
-                                <Lock aria-hidden="true" className="size-4" />
-                              </span>
-                            )}
-                          </>
-                        )}
+                <section ref={folderSectionRef} tabIndex={-1} aria-labelledby="parent-folder-heading" className="grid scroll-mt-24 gap-4 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]">
+                  <div className="grid gap-1">
+                    <h2 id="parent-folder-heading" className="m-0 text-lg font-bold">کجا قرار بگیرد؟</h2>
+                    <p className="m-0 text-sm font-semibold">دسته (پوشهٔ والد)</p>
+                    <p className="m-0 text-xs leading-5 text-[var(--text-secondary)]">دسته برای مرتب‌کردن محتواست؛ پوشهٔ مخصوص مقاله یا کتاب را در بخش بعدی نام‌گذاری کنید.</p>
+                  </div>
+
+                  <nav aria-label="دستهٔ فعلی" dir="ltr" className="flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--surface)] px-3 py-2 text-sm">
+                    <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(0)}>content</Button>
+                    <span aria-hidden="true">/</span>
+                    <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(0)}>{collection}</Button>
+                    {draft.path.map((segment, index) => (
+                      <span key={`${segment}-${index}`} className="flex items-center gap-1">
+                        <span aria-hidden="true">/</span>
+                        <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(index + 1)}>{segment}</Button>
+                      </span>
+                    ))}
+                  </nav>
+
+                  <ul aria-label="دسته‌های داخل این پوشه" className="m-0 grid list-none gap-2 p-0">
+                    {foldersHere.length === 0 && (
+                      <li className="rounded-[var(--radius-sm)] border border-dashed border-[var(--border-strong)] p-3 text-sm text-[var(--text-secondary)]">
+                        این دسته هنوز زیرپوشه‌ای ندارد؛ می‌توانید همین‌جا بمانید یا یک دستهٔ جدید بسازید.
                       </li>
-                    )
-                  })}
-                </ul>
-                <div>
-                  <Button type="button" icon={<FolderPlus aria-hidden="true" className="size-4" />} onClick={addFolder}>
-                    ایجاد پوشهٔ والد
-                  </Button>
-                  <p className="m-0 mt-2 text-xs text-[var(--text-secondary)]">
-                    این پوشه برای دسته‌بندی مقاله است؛ پوشهٔ خود مقاله را در بخش جداگانهٔ پایین وارد کنید.                     میانبرها: <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd> + <Kbd>N</Kbd> برای پوشهٔ تازه و <Kbd>F2</Kbd> برای تغییر نام.
-                  </p>
-                </div>
+                    )}
+                    {foldersHere.map((name) => {
+                      const key = `${currentKey}/${name}`
+                      const isNew = createdHere.includes(name)
+                      const editing = renaming?.key === key
+                      const selected = selectedFolder === name
+                      return (
+                        <li key={name} className={`flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border bg-[var(--surface)] p-2 ${selected ? 'border-[var(--brand)] ring-1 ring-[var(--brand)]' : 'border-[var(--border-light)]'}`}>
+                          <Folder aria-hidden="true" className="size-4 shrink-0 text-[var(--brand)]" />
+                          {editing && renaming ? (
+                            <form
+                              className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+                              onSubmit={(event) => {
+                                event.preventDefault()
+                                commitRename()
+                              }}
+                            >
+                              <input
+                                ref={renameInputRef}
+                                autoFocus
+                                dir="ltr"
+                                value={renaming.value}
+                                aria-label="نام دسته"
+                                onChange={(event) => changeFolderName(event.target.value, event.target.selectionStart ?? event.target.value.length)}
+                                onBlur={() => setRenaming((current) => current ? { ...current, value: normalizeSegment(current.value) } : current)}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault()
+                                    event.stopPropagation()
+                                    commitRename()
+                                  }
+                                  if (event.key === 'Escape') {
+                                    event.preventDefault()
+                                    event.stopPropagation()
+                                    cancelRename()
+                                  }
+                                }}
+                                className={`${controlClassName} min-w-0 flex-1`}
+                              />
+                              <IconButton type="submit" label="ذخیرهٔ نام دسته"><Check aria-hidden="true" className="size-4" /></IconButton>
+                              <IconButton label="لغو تغییر نام" onClick={cancelRename}><X aria-hidden="true" className="size-4" /></IconButton>
+                              {renameError && <span role="alert" className="w-full text-xs text-[var(--danger)]">{renameError}</span>}
+                            </form>
+                          ) : (
+                            <>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                dir="ltr"
+                                data-folder-name={name}
+                                aria-current={selected ? 'true' : undefined}
+                                onFocus={() => setSelectedFolder(name)}
+                                onClick={() => {
+                                  update({ path: [...draft.path, name] })
+                                  setSelectedFolder('')
+                                }}
+                                className="min-w-0 flex-1 justify-start text-start"
+                              >
+                                {name}
+                                {isNew && <Badge tone="success" className="ms-2">جدید</Badge>}
+                              </Button>
+                              {isNew ? (
+                                <>
+                                  <IconButton label={`تغییر نام ${name}`} onClick={() => { setSelectedFolder(name); setRenaming({ key, value: name }); setRenameError('') }}><Pencil aria-hidden="true" className="size-4" /></IconButton>
+                                  <IconButton label={`حذف ${name}`} onClick={() => removeFolder(name)}><Trash2 aria-hidden="true" className="size-4" /></IconButton>
+                                </>
+                              ) : (
+                                <span title="این دسته از قبل در پروژه وجود دارد و قفل است" className="px-2 text-[var(--text-secondary)]">
+                                  <Lock aria-hidden="true" className="size-4" />
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      data-new-folder-button
+                      title="دستهٔ جدید (Alt+N یا Ctrl+Shift+N)"
+                      icon={<FolderPlus aria-hidden="true" className="size-4" />}
+                      onClick={addFolder}
+                    >
+                      دستهٔ جدید
+                    </Button>
+                    <span className="flex flex-wrap items-center gap-1 text-xs text-[var(--text-secondary)]" aria-label="میانبر ساخت دستهٔ جدید">
+                      میانبر: <Kbd>Alt</Kbd> + <Kbd>N</Kbd> یا <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd> + <Kbd>N</Kbd>
+                    </span>
+                  </div>
+                  <details className="text-sm">
+                    <summary className="cursor-pointer font-semibold">کلیدهای میان‌بر</summary>
+                    <ul className="m-0 mt-2 grid list-none gap-2 p-0 text-[var(--text-secondary)]">
+                      <li><Kbd>Alt</Kbd> + <Kbd>N</Kbd> یا <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd> + <Kbd>N</Kbd> — ساخت دسته</li>
+                      <li><Kbd>F2</Kbd> — تغییر نام دستهٔ انتخاب‌شده</li>
+                      <li><Kbd>↑</Kbd> / <Kbd>↓</Kbd> — جابه‌جایی بین دسته‌ها؛ <Kbd>Enter</Kbd> — بازکردن دسته</li>
+                      <li><Kbd>Backspace</Kbd> — رفتن به دستهٔ والد؛ <Kbd>Esc</Kbd> — لغو نام‌گذاری</li>
+                    </ul>
+                  </details>
+                </section>
+
+                <section aria-labelledby="article-folder-heading" className="grid gap-3 rounded-[var(--radius-md)] border border-[color-mix(in_srgb,var(--info)_35%,transparent)] bg-[color-mix(in_srgb,var(--info)_6%,var(--surface))] p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--surface)] text-[var(--info)]">
+                      <FileText aria-hidden="true" className="size-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 id="article-folder-heading" className="m-0 text-lg font-bold">
+                        {collection === 'books' ? 'نام کتاب در آدرس' : 'نام مقاله در آدرس'}
+                      </h2>
+                      <p className="m-0 mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+                        {collection === 'books'
+                          ? 'فایل index.md داخل همین پوشه می‌رود و این نام، آدرس کتاب است.'
+                          : 'فایل index.md داخل همین پوشه می‌رود و این نام، آدرس مقاله است.'}
+                      </p>
+                    </div>
+                  </div>
+                  <Field label={collection === 'books' ? 'نام کتاب در آدرس' : 'نام مقاله در آدرس'} htmlFor="article-folder" required error={draft.folder && !folderValid ? 'فقط حرف انگلیسی کوچک، عدد، خط تیره و زیرخط مجاز است.' : undefined}>
+                    <input
+                      ref={articleFolderInputRef}
+                      id="article-folder"
+                      dir="ltr"
+                      value={draft.folder}
+                      placeholder="my-article"
+                      onChange={(event) => changeArticleFolder(event.target.value, event.target.selectionStart ?? event.target.value.length)}
+                      onBlur={() => update({ folder: normalizeSegment(draft.folder) })}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && canNext) {
+                          event.preventDefault()
+                          navigateStep(2)
+                        }
+                      }}
+                      className={`${controlClassName} max-w-sm`}
+                    />
+                  </Field>
+                  {overwrites && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{collection === 'books' ? 'کتابی' : 'مقاله‌ای'} با همین آدرس از قبل وجود دارد؛ خروجی فایل‌ها آن را بازنویسی می‌کند.</p>}
+                </section>
+
+                <section aria-label="پیش‌نمایش نشانی و فایل" className="grid gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-4">
+                  <h3 className="m-0 text-sm font-bold">نشانی و فایل نهایی</h3>
+                  <div dir="ltr" className="flex flex-wrap items-center gap-x-1 gap-y-2 break-all font-mono text-sm" aria-live="polite">
+                    <span className="text-[var(--text-secondary)]">content</span><span aria-hidden="true">/</span>
+                    <span className="text-[var(--text-secondary)]">{collection}</span><span aria-hidden="true">/</span>
+                    {draft.path.map((segment, index) => (
+                      <span key={`${segment}-${index}`} className="contents">
+                        <span className="text-[var(--text-secondary)]">{segment}</span><span aria-hidden="true">/</span>
+                      </span>
+                    ))}
+                    <span className="font-bold text-[var(--info)]">{draft.folder || 'نام-پوشه'}</span><span aria-hidden="true">/</span>
+                    <span className="inline-flex items-center gap-1 text-[var(--text)]"><FileText aria-hidden="true" className="size-4 text-[var(--info)]" />index.md</span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-[var(--text-secondary)]" /> دسته‌های والد</span>
+                    <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-[var(--info)]" /> نام مقاله یا کتاب</span>
+                    <span className="inline-flex items-center gap-1"><FileText aria-hidden="true" className="size-3.5 text-[var(--info)]" /> فایل index.md</span>
+                  </div>
+                </section>
               </>
             )}
-          </section>
-
-          {collection && (
-            <section aria-labelledby="folder-title" className="grid gap-2">
-              <h2 id="folder-title" className="m-0 text-lg font-bold">
-                نام پوشهٔ مقاله
-              </h2>
-              <p className="m-0 text-sm text-[var(--text-secondary)]">
-                فایل <code dir="ltr">index.md</code> داخل این پوشه می‌رود، و آدرس مقاله و نام فایل zip هم همین است (فقط a-z، ۰-۹، - و _).
-              </p>
-              <Field label="نام پوشهٔ مقاله" htmlFor="article-folder" required error={draft.folder && !folderValid ? 'نام فقط می‌تواند حرف‌های انگلیسی کوچک، عدد، - و _ باشد.' : undefined}>
-                <input
-                  id="article-folder"
-                  dir="ltr"
-                  value={draft.folder}
-                  placeholder="my-article"
-                  onChange={(event) => update({ folder: event.target.value.replace(/ /g, '-') })}
-                  onBlur={() => update({ folder: normalizeSegment(draft.folder) })}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && canNext) {
-                      event.preventDefault()
-                      navigateStep(2)
-                    }
-                  }}
-                  className={`${controlClassName} max-w-sm`}
-                />
-              </Field>
-              {overwrites && <p role="alert" className="m-0 text-sm text-[var(--danger)]">مقاله‌ای با همین آدرس از قبل هست؛ با باز کردن این zip روی پروژه، جایگزین آن می‌شود.</p>}
-              {folderValid && (
-                <p dir="ltr" className="m-0 text-sm text-[var(--text-secondary)]">
-                  {articleDirectory({ collection, path: draft.path, folder: draft.folder })}/index.md
-                </p>
-              )}
-            </section>
-          )}
           </Card>
         </div>
       )}

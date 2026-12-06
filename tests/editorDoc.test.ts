@@ -10,6 +10,7 @@ import {
   isValidSegment,
   normalizeSegment,
   parseMarkdownDocument,
+  sanitizeSegmentWhileTyping,
   safeFileName,
   zipFileName,
 } from '../src/lib/editorDoc.ts'
@@ -25,6 +26,22 @@ describe('folder names', () => {
     expect(normalizeSegment('a..b  c')).toBe('a-b-c')
     expect(normalizeSegment('مقاله')).toBe('')
     expect(normalizeSegment('--x--')).toBe('x')
+  })
+
+  it('sanitizes spaces and uppercase as the user types', () => {
+    expect(sanitizeSegmentWhileTyping('My Article', 10)).toEqual({ value: 'my-article', caret: 10 })
+  })
+
+  it('drops Persian letters without moving the caret incorrectly', () => {
+    expect(sanitizeSegmentWhileTyping('abفارسیcd', 6)).toEqual({ value: 'abcd', caret: 2 })
+  })
+
+  it('keeps the caret in the middle after filtering characters', () => {
+    expect(sanitizeSegmentWhileTyping('my!article', 5)).toEqual({ value: 'myarticle', caret: 4 })
+  })
+
+  it('applies the same rules to pasted text', () => {
+    expect(sanitizeSegmentWhileTyping('PASTE New 1!', 12)).toEqual({ value: 'paste-new-1', caret: 11 })
   })
 
   it('makes a safe file name and keeps it unique', () => {

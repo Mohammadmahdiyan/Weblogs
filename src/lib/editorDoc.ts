@@ -10,6 +10,19 @@ export const SEGMENT_PATTERN = /^[a-z0-9_-]+$/
 
 export const isValidSegment = (name: string): boolean => SEGMENT_PATTERN.test(name)
 
+/** Sanitizes each keystroke or paste while preserving the caret's logical position. */
+export function sanitizeSegmentWhileTyping(value: string, caret: number): { value: string; caret: number } {
+  const sanitize = (text: string) =>
+    [...text].map((character) => {
+      if (character === ' ') return '-'
+      const lower = character.toLowerCase()
+      return /^[a-z0-9_-]$/.test(lower) ? lower : ''
+    })
+  const safeValue = sanitize(value).join('')
+  const safeCaret = sanitize(value.slice(0, caret)).join('').length
+  return { value: safeValue, caret: safeCaret }
+}
+
 /** Turns whatever was typed into a valid folder name: lower case, spaces and dots become `-`, everything else goes. */
 export function normalizeSegment(input: string): string {
   return input
