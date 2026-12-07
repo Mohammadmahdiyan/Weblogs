@@ -1,11 +1,11 @@
-import { Fragment, memo, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react'
 import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Search, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
 import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
 import { honorifics } from '../../lib/honorifics'
 import { MarkdownRenderer } from '../MarkdownRenderer'
-import { ElementDialog, type ArticleOption } from './ElementDialog'
+import { ElementDialog, type ArticleOption, type StickerRegistration } from './ElementDialog'
 import { Button, IconButton, Modal } from './ui'
 import { normalizeDoubleClickSelection } from './textSelection'
 import { EditorSelectionToolbar, type SelectionPopover } from './EditorSelectionToolbar'
@@ -31,15 +31,23 @@ export function MarkdownEditor({
   onChange,
   previewValue,
   fullMarkdown,
+  codeFiles,
   articles,
   registerFile,
+  registerSticker,
+  replaceSticker,
+  unregisterSticker,
 }: {
   value: string
   onChange: (value: string) => void
   previewValue: string
   fullMarkdown: string
+  codeFiles?: readonly { label: string; markdown: string }[]
   articles: readonly ArticleOption[]
   registerFile: (file: File) => string
+  registerSticker: (key: string, file: File) => StickerRegistration
+  replaceSticker: (oldKey: string, key: string, file: File) => StickerRegistration
+  unregisterSticker: (key: string) => void
 }) {
   const [group, setGroup] = useState<GroupId>('text')
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
@@ -48,6 +56,7 @@ export function MarkdownEditor({
   const [dialog, setDialog] = useState<{ element: EditorElement; start: number; end: number; initialValues?: Record<string, string> } | null>(null)
   const [codeOpen, setCodeOpen] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
+  const [selectedCode, setSelectedCode] = useState(0)
   const [hoveredBlock, setHoveredBlock] = useState<number | null>(null)
   const [pendingBlock, setPendingBlock] = useState<number | null>(null)
   const [requestedPopover, setRequestedPopover] = useState<SelectionPopover>(null)
@@ -60,6 +69,16 @@ export function MarkdownEditor({
 
   const blocks = useMemo(() => splitIntoBlocks(value), [value])
   const renderedBlocks = useMemo(() => splitIntoBlocks(previewValue), [previewValue])
+  useEffect(() => {
+    if (value.length === 0 && blocks.length === 1) {
+      setActiveBlock(0)
+      requestAnimationFrame(() => {
+        const textarea = blockRefs.current.get(0)
+        textarea?.focus()
+        if (textarea) textarea.setSelectionRange(0, 0)
+      })
+    }
+  }, [value, blocks.length])
   const visible = useMemo(() => EDITOR_ELEMENTS.filter((element) => element.group === group), [group])
   const honorificOptions = useMemo(() => {
     const groups = new Map<string, { key: string; label: string; file: string }>()
@@ -296,7 +315,7 @@ export function MarkdownEditor({
 
   async function copyCode() {
     try {
-      await navigator.clipboard.writeText(fullMarkdown)
+      await navigator.clipboard.writeText(codeFiles?.[selectedCode]?.markdown ?? fullMarkdown)
       setCodeCopied(true)
       toast.success('کد متن مقاله کپی شد.')
       window.setTimeout(() => setCodeCopied(false), 1500)
@@ -489,6 +508,9 @@ export function MarkdownEditor({
           initialValues={dialog.initialValues}
           articles={articles}
           registerFile={registerFile}
+          registerSticker={registerSticker}
+          replaceSticker={replaceSticker}
+          unregisterSticker={unregisterSticker}
           onClose={() => setDialog(null)}
           onSubmit={(text) => {
             const active = activeBlock ?? Math.max(0, blocks.findIndex((item) => dialog.start >= item.start && dialog.start <= item.end))
@@ -507,10 +529,18 @@ export function MarkdownEditor({
       )}
 
       <Modal title="نمایش کد" open={codeOpen} onClose={() => setCodeOpen(false)} className="max-w-3xl">
+        {codeFiles && codeFiles.length > 1 && (
+          <label className="mb-3 grid gap-1 text-sm">
+            فایل مورد نمایش
+            <select value={selectedCode} onChange={(event) => setSelectedCode(Number(event.target.value))} className={controlClassName}>
+              {codeFiles.map((file, index) => <option key={file.label} value={index}>{file.label}</option>)}
+            </select>
+          </label>
+        )}
         <textarea
-          aria-label="کد کامل index.md"
+          aria-label={codeFiles?.[selectedCode]?.label ?? 'کد کامل index.md'}
           readOnly
-          value={fullMarkdown}
+          value={codeFiles?.[selectedCode]?.markdown ?? fullMarkdown}
           rows={18}
           onDoubleClick={(event) => normalizeDoubleClickSelection(event.currentTarget)}
           className={`${controlClassName} max-h-[60vh] resize-y overflow-auto font-mono text-xs leading-6`}

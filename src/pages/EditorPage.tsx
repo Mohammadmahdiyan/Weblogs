@@ -1,21 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, Copy, Download, FileText, Folder, FolderPlus, Lock, PenLine, Pencil, Settings2, Trash2, Upload, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, FileText, Folder, FolderPlus, Lock, PenLine, Pencil, Plus, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { ToastContainer, toast } from 'react-toastify'
-import { siteCollections, type CollectionId } from '../lib/collections'
+import { fetchBookPage, siteCollections, type CollectionId } from '../lib/collections'
 import {
   articleDirectory,
   articleExists,
+  buildEmojiRegistrySource,
   buildMarkdown,
   childFolders,
   emptySettings,
   exportEntries,
   isValidSegment,
   normalizeSegment,
-  parseMarkdownDocument,
+  renumberPagesAfterDelete,
+  reorderPage,
   sanitizeSegmentWhileTyping,
   safeFileName,
   zipFileName,
+  nextPageNumber,
+  parseMarkdownFile,
+  reversePublishedMediaUrls,
   type ArticleSettings,
+  type BookPageDraft,
 } from '../lib/editorDoc'
 import { createZip } from '../lib/zip'
 import { MarkdownEditor } from '../components/editor/MarkdownEditor'
@@ -23,6 +29,8 @@ import type { ArticleOption } from '../components/editor/ElementDialog'
 import { Badge, Button, Card, Field, IconButton, Kbd, Modal } from '../components/editor/ui'
 import { normalizeDoubleClickSelection } from '../components/editor/textSelection'
 import { checkboxClassName, controlClassName } from '../components/editor/ui.styles'
+import { emojis as existingEmojis } from '../emojis/emojis'
+import { isEmoji, registerRuntimeEmoji, unregisterRuntimeEmoji } from '../lib/emojiRegistry'
 
 /** Everything typed so far; kept in the browser, so a reload does not lose the text (chosen files are not kept). */
 interface Draft {
@@ -37,6 +45,12 @@ interface Draft {
   folder: string
   settings: ArticleSettings
   body: string
+  /** Books only: one Markdown body per N.md page. */
+  pages: BookPageDraft[]
+  /** Local .md unknown frontmatter blocks preserved on export. */
+  extraFrontmatter: string[]
+  /** Existing-site edit mode; paths are locked and export replaces that location. */
+  editingExisting: boolean
 }
 
 const DRAFT_KEY = 'md-editor-draft'
@@ -50,7 +64,7 @@ const STEP_HELPERS = [
 ] as const
 const STEP_ICONS = [Folder, Settings2, PenLine, Download] as const
 
-const initialDraft = (): Draft => ({ step: 1, optionalSettingsExpanded: false, collection: '', path: [], created: [], folder: '', settings: emptySettings(), body: '' })
+const initialDraft = (): Draft => ({ step: 1, optionalSettingsExpanded: false, collection: '', path: [], created: [], folder: '', settings: emptySettings(), body: '', pages: [], extraFrontmatter: [], editingExisting: false })
 
 function loadDraft(): Draft {
   try {
@@ -63,6 +77,23 @@ function loadDraft(): Draft {
       ...saved,
       optionalSettingsExpanded: saved.optionalSettingsExpanded === true,
       settings: { ...emptySettings(), ...saved.settings, lang },
+      pages: Array.isArray(saved.pages)
+        ? saved.pages
+            .map((page, index) => {
+              if (typeof page === 'string') return { number: index + 1, body: page }
+              if (typeof page !== 'object' || page === null) return { number: index + 1, body: '' }
+              const candidate = page as unknown as Partial<BookPageDraft>
+              const number = Number.isInteger(candidate.number) && (candidate.number ?? 0) > 0 ? candidate.number as number : index + 1
+              return {
+                number,
+                ...(typeof candidate.label === 'string' && candidate.label.trim() ? { label: candidate.label.trim() } : {}),
+                body: typeof candidate.body === 'string' ? candidate.body : '',
+              }
+            })
+            .sort((first, second) => first.number - second.number)
+        : [],
+      extraFrontmatter: Array.isArray(saved.extraFrontmatter) ? saved.extraFrontmatter.filter((block) => typeof block === 'string') : [],
+      editingExisting: saved.editingExisting === true,
     }
   } catch {
     return initialDraft()
@@ -98,9 +129,19 @@ export function EditorPage() {
   const [tagText, setTagText] = useState('')
   const [assets, setAssets] = useState<Record<string, { file: File; url: string }>>({})
   const assetsRef = useRef(assets)
+  const [runtimeStickers, setRuntimeStickers] = useState<Record<string, { fileName: string; file: File; url: string }>>({})
+  const runtimeStickersRef = useRef(runtimeStickers)
+  const [activePage, setActivePage] = useState(0)
+  const [customPageOpen, setCustomPageOpen] = useState(false)
+  const [customPageNumber, setCustomPageNumber] = useState('')
+  const [customPageLabel, setCustomPageLabel] = useState('')
+  const [customPageError, setCustomPageError] = useState('')
+  const [deletePageIndex, setDeletePageIndex] = useState<number | null>(null)
   const [editPicker, setEditPicker] = useState(false)
+  const [editSearch, setEditSearch] = useState('')
   const [editNote, setEditNote] = useState('')
   const [confirmStartOver, setConfirmStartOver] = useState(false)
+  const [installTutorialOpen, setInstallTutorialOpen] = useState(false)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [toastTheme, setToastTheme] = useState<'light' | 'dark'>('light')
   const mdFileRef = useRef<HTMLInputElement>(null)
@@ -114,7 +155,8 @@ export function EditorPage() {
 
   useEffect(() => {
     document.title = 'ساخت مقالهٔ جدید (md)'
-    if (new URLSearchParams(window.location.search).get('edit') === '1') setEditPicker(true)
+    const mode = new URLSearchParams(window.location.search).get('mode')
+    if (mode === 'edit' || new URLSearchParams(window.location.search).get('edit') === '1') setEditPicker(true)
     const originalState = window.history.state && typeof window.history.state === 'object' ? window.history.state : {}
     window.history.replaceState({ ...originalState, editorStep: Math.max(1, initialStepRef.current - 1) }, '', window.location.href)
     window.history.pushState({ ...originalState, editorStep: initialStepRef.current }, '', window.location.href)
@@ -182,6 +224,9 @@ export function EditorPage() {
   useEffect(
     () => () => {
       for (const asset of Object.values(assetsRef.current)) URL.revokeObjectURL(asset.url)
+      for (const sticker of Object.values(runtimeStickersRef.current)) {
+        URL.revokeObjectURL(sticker.url)
+      }
     },
     [],
   )
@@ -216,18 +261,152 @@ export function EditorPage() {
     putAsset(name, file)
     return `./${name}`
   }
-  function importMarkdown(markdown: string, fileName?: string, destination?: { collection: CollectionId; path: string[]; folder: string }) {
-    const parsed = parseMarkdownDocument(markdown)
+
+  function registerSticker(key: string, file: File): { fileName: string; url: string } {
+    const usedNames = new Set([
+      ...Object.values(existingEmojis),
+      ...Object.keys(runtimeStickersRef.current).map((itemKey) => runtimeStickersRef.current[itemKey].fileName),
+      ...Object.keys(assetsRef.current),
+    ])
+    const fileName = safeFileName(file.name, usedNames)
+    const url = URL.createObjectURL(file)
+    const next = { ...runtimeStickersRef.current, [key]: { fileName, file, url } }
+    for (const old of Object.values(runtimeStickersRef.current)) {
+      if (old.fileName !== fileName) continue
+    }
+    runtimeStickersRef.current = next
+    setRuntimeStickers(next)
+    registerRuntimeEmoji(key, url)
+    return { fileName, url }
+  }
+
+  function replaceSticker(oldKey: string, key: string, file: File): { fileName: string; url: string } {
+    const old = runtimeStickersRef.current[oldKey]
+    if (old) {
+      unregisterRuntimeEmoji(oldKey)
+      URL.revokeObjectURL(old.url)
+    }
+    const usedNames = new Set([
+      ...Object.values(existingEmojis),
+      ...Object.entries(runtimeStickersRef.current)
+        .filter(([itemKey]) => itemKey !== oldKey)
+        .map(([, item]) => item.fileName),
+      ...Object.keys(assetsRef.current),
+    ])
+    const fileName = safeFileName(file.name, usedNames)
+    const url = URL.createObjectURL(file)
+    const rest = { ...runtimeStickersRef.current }
+    delete rest[oldKey]
+    const next = { ...rest, [key]: { fileName, file, url } }
+    runtimeStickersRef.current = next
+    setRuntimeStickers(next)
+    registerRuntimeEmoji(key, url)
+    return { fileName, url }
+  }
+
+  function unregisterSticker(key: string) {
+    const old = runtimeStickersRef.current[key]
+    if (!old) return
+    unregisterRuntimeEmoji(key)
+    URL.revokeObjectURL(old.url)
+    const rest = { ...runtimeStickersRef.current }
+    delete rest[key]
+    runtimeStickersRef.current = rest
+    setRuntimeStickers(rest)
+  }
+
+  function addBookPage() {
+    setDraft((current) => {
+      const number = nextPageNumber(current.pages)
+      const pages = [...current.pages, { number, body: '' }]
+      setActivePage(pages.length)
+      return { ...current, pages }
+    })
+    setCustomPageOpen(false)
+  }
+
+  function openCustomPage() {
+    setCustomPageNumber(String(nextPageNumber(draft.pages)))
+    setCustomPageLabel('')
+    setCustomPageError('')
+    setCustomPageOpen(true)
+  }
+
+  function confirmCustomPage() {
+    const number = Number(customPageNumber)
+    if (!Number.isInteger(number) || number <= 0) {
+      setCustomPageError('شمارهٔ صفحه باید یک عدد صحیح و مثبت باشد.')
+      return
+    }
+    if (draft.pages.some((page) => page.number === number)) {
+      setCustomPageError('صفحه‌ای با این شماره وجود دارد.')
+      return
+    }
+    setDraft((current) => {
+      const label = customPageLabel.trim()
+      const page: BookPageDraft = { number, body: '', ...(label ? { label } : {}) }
+      const pages = [...current.pages, page].sort((first, second) => first.number - second.number)
+      setActivePage(pages.findIndex((item) => item.number === number) + 1)
+      return { ...current, pages }
+    })
+    setCustomPageOpen(false)
+    setCustomPageError('')
+  }
+
+  function requestDeletePage(index: number) {
+    setDeletePageIndex(index)
+  }
+
+  function confirmDeletePage() {
+    if (deletePageIndex === null) return
+    const index = deletePageIndex
+    setDraft((current) => ({ ...current, pages: renumberPagesAfterDelete(current.pages, index) }))
+    setActivePage(Math.max(0, Math.min(index === 0 ? 0 : index - 1, draft.pages.length - 2)))
+    setDeletePageIndex(null)
+  }
+
+  function movePage(index: number, direction: -1 | 1) {
+    const target = index + direction
+    if (target < 0 || target >= draft.pages.length) return
+    setDraft((current) => ({
+      ...current,
+      pages: reorderPage(current.pages, index, target).sort((first, second) => first.number - second.number),
+    }))
+    setActivePage(target + 1)
+  }
+  function importMarkdown(markdown: string, fileName?: string, destination?: {
+    collection: CollectionId
+    path: string[]
+    folder: string
+    metadata?: { title: string; tags: string[]; suggestions: string[]; description: string; readingTime: number; lang?: string; dir?: 'ltr' | 'rtl'; cover?: string; coverEmbed?: string; show?: boolean }
+  }) {
+    const parsed = parseMarkdownFile(markdown)
     const name = fileName?.replace(/\.md$/i, '')
     setDraft((previous) => ({
       ...previous,
       ...(destination
-        ? { collection: destination.collection, path: destination.path, folder: destination.folder }
+        ? { collection: destination.collection, path: destination.path, folder: destination.folder, editingExisting: true }
         : { folder: name && isValidSegment(normalizeSegment(name)) ? normalizeSegment(name) : previous.folder }),
-      settings: parsed.settings,
+      settings: destination?.metadata
+        ? {
+            ...parsed.settings,
+            title: destination.metadata.title,
+            tags: destination.metadata.tags,
+            suggestions: destination.metadata.suggestions,
+            description: destination.metadata.description,
+            readingTime: String(destination.metadata.readingTime || ''),
+            lang: destination.metadata.lang === 'fa' || destination.metadata.lang === 'en' || destination.metadata.lang === 'ar' ? destination.metadata.lang : '',
+            dir: destination.metadata.dir ?? '',
+            cover: destination.metadata.cover ?? '',
+            coverEmbed: destination.metadata.coverEmbed ?? '',
+            hidden: destination.metadata.show === false,
+          }
+        : parsed.settings,
       body: parsed.body,
+      extraFrontmatter: parsed.extraFrontmatter,
+      pages: destination?.collection === 'books' ? previous.pages : previous.pages,
     }))
-    navigateStep(2)
+    navigateStep(destination ? 2 : (parsed.settings.title.trim() ? 2 : 1))
     setEditPicker(false)
     setEditNote('')
   }
@@ -246,11 +425,43 @@ export function EditorPage() {
       const loader = siteCollections[route].bodies[parts.join('/')]
       if (!loader) throw new Error(`No source available for ${article.path}`)
       const body = await loader()
-      importMarkdown(body.default, undefined, {
+      const item = siteCollections[route].items.find((candidate) => candidate.slug === parts.join('/'))
+      const reversedBody = reversePublishedMediaUrls(body.default, route, parts.join('/'))
+      let pages: BookPageDraft[] = []
+      if (route === 'books') {
+        const pageNumbers = (item?.pages ?? []).map((page) => page.number)
+        if (pageNumbers.length > 0) {
+          const loaded = await Promise.all(pageNumbers.map(async (number) => {
+            try {
+              const text = await fetchBookPage(parts.join('/'), number)
+              const reversed = reversePublishedMediaUrls(text, route, parts.join('/'))
+              const title = (item?.pages ?? []).find((page) => page.number === number)?.title
+              return { number, body: reversed, ...(title ? { label: title } : {}) } satisfies BookPageDraft
+            } catch {
+              return { number, body: '' } satisfies BookPageDraft
+            }
+          }))
+          pages = loaded
+        }
+      }
+      importMarkdown(reversedBody, undefined, {
         collection: route,
         path: parts.slice(0, -1),
         folder: parts[parts.length - 1],
+        metadata: item ? {
+          title: item.title,
+          tags: item.tags,
+          suggestions: item.suggestions,
+          description: item.description,
+          readingTime: item.readingTime,
+          lang: item.lang,
+          dir: item.dir,
+          cover: item.cover?.url,
+          coverEmbed: item.cover?.type === 'embed' ? item.cover.url : undefined,
+          show: !siteCollections[route].hidden.includes(parts.join('/')),
+        } : undefined,
       })
+      if (pages.length > 0) setDraft((current) => ({ ...current, body: reversedBody, pages }))
     } catch {
       setEditNote('این مقاله در فایل‌بندی فعلی قابل خواندن نبود؛ فایل md را از رایانه انتخاب کنید.')
     }
@@ -274,7 +485,7 @@ export function EditorPage() {
   const foldersHere = [...new Set([...existingHere, ...createdHere])].sort((first, second) => first.localeCompare(second))
 
   function addFolder() {
-    if (!collection) return
+    if (!collection || draft.editingExisting) return
     let name = 'new-folder'
     for (let counter = 2; foldersHere.includes(name); counter += 1) name = `new-folder-${counter}`
     const key = `${currentKey}/${name}`
@@ -373,7 +584,17 @@ export function EditorPage() {
       : ''
 
   // ───────────── the text, the zip
-  const markdown = useMemo(() => buildMarkdown(draft.settings, draft.body), [draft.settings, draft.body])
+  const markdown = useMemo(
+    () => buildMarkdown(
+      draft.settings,
+      draft.body,
+      draft.collection === 'books'
+        ? Math.max(0, ...draft.pages.map((page) => page.number))
+        : undefined,
+      draft.extraFrontmatter,
+    ),
+    [draft.settings, draft.body, draft.collection, draft.pages.length, draft.extraFrontmatter],
+  )
   const previewBody = useMemo(() => {
     let text = draft.body
     for (const name of Object.keys(assets).sort((first, second) => second.length - first.length)) {
@@ -382,6 +603,15 @@ export function EditorPage() {
     }
     return text
   }, [draft.body, assets])
+  const previewPageBodies = useMemo(
+    () => draft.pages.map((page) =>
+      Object.keys(assets).sort((first, second) => second.length - first.length).reduce((text, name) => {
+        const pattern = new RegExp(`\\./${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9._-])`, 'g')
+        return text.replace(pattern, () => assets[name].url)
+      }, page.body),
+    ),
+    [draft.pages, assets],
+  )
 
   const usedAssets = Object.keys(assets).filter((name) => name === coverName || markdown.includes(`./${name}`))
   const missingFiles = useMemo(() => {
@@ -389,11 +619,30 @@ export function EditorPage() {
     for (const found of markdown.matchAll(/\.\/([A-Za-z0-9_-]+\.[A-Za-z0-9]+)/g)) referenced.add(found[1])
     return [...referenced].filter((name) => !assets[name])
   }, [markdown, assets])
+  const missingStickerKeys = (() => {
+    const referenced = new Set<string>()
+    for (const found of markdown.matchAll(/\{([A-Za-z0-9_-]+)\}/g)) referenced.add(found[1])
+    return [...referenced].filter((key) => !isEmoji(key))
+  })()
+  const missingPageFiles = useMemo(() => {
+    if (draft.collection !== 'books') return []
+    const referenced = new Set<string>()
+    for (const page of draft.pages) {
+      for (const found of page.body.matchAll(/\.\/([A-Za-z0-9_-]+\.[A-Za-z0-9]+)/g)) referenced.add(found[1])
+    }
+    return [...referenced].filter((name) => !assets[name])
+  }, [draft.collection, draft.pages, assets])
   const directory = collection ? articleDirectory({ collection, path: draft.path, folder: draft.folder }) : ''
-  const hasUnsavedContent = Boolean(draft.settings.title.trim() || draft.body.trim() || Object.keys(assets).length > 0)
+  const hasUnsavedContent = Boolean(draft.settings.title.trim() || draft.body.trim() || Object.keys(assets).length > 0 || Object.keys(runtimeStickers).length > 0)
 
   function handleEditorKeydown(event: KeyboardEvent) {
+    if (event.altKey && event.key.toLowerCase() === 'p' && draft.collection === 'books' && draft.step === 3) {
+      event.preventDefault()
+      addBookPage()
+      return
+    }
     if (draft.step !== 1 || (event.target instanceof HTMLElement && event.target.closest('[role="dialog"]'))) return
+    if (draft.editingExisting) return
     const target = event.target instanceof HTMLElement ? event.target : null
     if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
 
@@ -465,7 +714,32 @@ export function EditorPage() {
       const files = await Promise.all(
         usedAssets.map(async (name) => ({ name, data: new Uint8Array(await assets[name].file.arrayBuffer()) })),
       )
-      const zip = createZip(exportEntries({ collection, path: draft.path, folder: draft.folder, markdown, assets: files }))
+      const emojiAssets = await Promise.all(
+        Object.values(runtimeStickersRef.current).map(async (sticker) => ({
+          name: sticker.fileName,
+          data: new Uint8Array(await sticker.file.arrayBuffer()),
+        })),
+      )
+      const pageAssetNames = [...new Set(draft.pages.flatMap((page) =>
+        [...page.body.matchAll(/\.\/([A-Za-z0-9_-]+\.[A-Za-z0-9]+)/g)].map((match) => match[1]),
+      ))].filter((name) => Boolean(assets[name]))
+      const pageAssets = await Promise.all(
+        pageAssetNames.map(async (name) => ({ name, data: new Uint8Array(await assets[name].file.arrayBuffer()) })),
+      )
+      const emojiRegistrySource = emojiAssets.length > 0
+        ? buildEmojiRegistrySource(existingEmojis, Object.entries(runtimeStickersRef.current).map(([key, sticker]) => ({ key, file: sticker.fileName })))
+        : undefined
+      const zip = createZip(exportEntries({
+        collection,
+        path: draft.path,
+        folder: draft.folder,
+        markdown,
+        assets: files,
+        emojiAssets,
+        emojiRegistrySource,
+        pages: collection === 'books' ? draft.pages : undefined,
+        pageAssets: collection === 'books' ? pageAssets : undefined,
+      }))
       const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }))
       const link = document.createElement('a')
       link.href = url
@@ -490,10 +764,25 @@ export function EditorPage() {
     }
   }
 
+  async function copyInstallCommand(command: string) {
+    try {
+      await navigator.clipboard.writeText(command)
+      toast.success('دستور کپی شد.')
+    } catch {
+      toast.error('کپی نشد؛ دستور را از کادر انتخاب کنید.')
+    }
+  }
+
   function startOver() {
     for (const name of Object.keys(assetsRef.current)) URL.revokeObjectURL(assetsRef.current[name].url)
     assetsRef.current = {}
     setAssets({})
+    for (const [key, sticker] of Object.entries(runtimeStickersRef.current)) {
+      unregisterRuntimeEmoji(key)
+      URL.revokeObjectURL(sticker.url)
+    }
+    runtimeStickersRef.current = {}
+    setRuntimeStickers({})
     setDraft(initialDraft())
     try {
       localStorage.removeItem(DRAFT_KEY)
@@ -509,7 +798,7 @@ export function EditorPage() {
   const articles: ArticleOption[] = useMemo(
     () =>
       (['media', 'books'] as const).flatMap((id) =>
-        siteCollections[id].items.map((item) => ({ path: `${siteCollections[id].route}/${item.slug}`, title: item.title })),
+        siteCollections[id].items.map((item) => ({ path: `${siteCollections[id].route}/${item.slug}`, title: item.title, collection: id, slug: item.slug })),
       ),
     [],
   )
@@ -526,8 +815,27 @@ export function EditorPage() {
     const pad = '   '.repeat(parts.length)
     const files = ['index.md', ...usedAssets]
     files.forEach((name, index) => lines.push(`${pad}${index === files.length - 1 ? '└─' : '├─'} ${name}`))
+    if (draft.collection === 'books') {
+      lines.push(`${pad}└─ pages/`)
+      const pagePad = `${pad}   `
+      const sortedPages = [...draft.pages].sort((first, second) => first.number - second.number)
+      sortedPages.forEach((page, index) => {
+        lines.push(`${pagePad}${index === sortedPages.length - 1 ? '└─' : '├─'} ${page.number}.md`)
+      })
+      const pageMediaNames = [...new Set(draft.pages.flatMap((page) =>
+        [...page.body.matchAll(/\.\/([A-Za-z0-9_-]+\.[A-Za-z0-9]+)/g)].map((match) => match[1]),
+      ))].filter((name) => Boolean(assets[name]))
+      pageMediaNames.forEach((name) => lines.push(`${pagePad}├─ ${name}`))
+    }
+    const stickerEntries = Object.values(runtimeStickers).map((sticker) => sticker.fileName)
+    if (stickerEntries.length > 0) {
+      lines.push('└─ src/')
+      lines.push('   └─ emojis/')
+      stickerEntries.forEach((name, index) => lines.push(`      ${index === stickerEntries.length - 1 ? '└─' : '├─'} ${name}`))
+      lines.push('      └─ emojis.ts')
+    }
     return lines.join('\n')
-  }, [collection, directory, draft.folder, usedAssets])
+  }, [collection, directory, draft.folder, draft.collection, draft.pages, usedAssets, runtimeStickers, assets])
 
   // ───────────── the page
   return (
@@ -606,15 +914,30 @@ export function EditorPage() {
 
         <Modal title="ویرایش مقالهٔ موجود" open={editPicker} onClose={() => setEditPicker(false)} className="max-w-2xl">
           <div className="grid gap-4">
-            <div>
-              <Button type="button" icon={<Upload aria-hidden="true" className="size-4" />} onClick={() => mdFileRef.current?.click()}>
-                انتخاب فایل md از رایانه
-              </Button>
+            <div
+              className="grid min-h-28 cursor-pointer place-items-center rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--surface-alt)] p-4 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') mdFileRef.current?.click() }}
+              onClick={() => mdFileRef.current?.click()}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault()
+                const file = event.dataTransfer.files?.[0]
+                if (file) void importMarkdownFile(file)
+              }}
+              aria-label="فایل md از رایانه یا کشیدن فایل به اینجا"
+            >
+              <span className="grid justify-items-center gap-2">
+                <Upload aria-hidden="true" className="size-6 text-[var(--brand)]" />
+                <strong className="text-sm">فایل md از رایانه</strong>
+                <span className="text-xs text-[var(--text-secondary)]">انتخاب فایل یا کشیدن و رها کردن</span>
+              </span>
               <input
                 ref={mdFileRef}
                 type="file"
                 hidden
-                accept=".md,text/markdown,text/plain"
+                accept=".md,.markdown,text/markdown,text/plain"
                 onChange={(event) => {
                   const file = event.target.files?.[0]
                   event.target.value = ''
@@ -622,14 +945,25 @@ export function EditorPage() {
                 }}
               />
             </div>
-            <p className="m-0 text-sm text-[var(--text-secondary)]">یا یک مقالهٔ فعلی را انتخاب کنید:</p>
-            <div className="grid max-h-64 gap-2 overflow-y-auto">
-              {articles.map((article) => (
-                <Button key={article.path} type="button" variant="secondary" onClick={() => void openExistingArticle(article)} className="min-w-0 justify-between text-start">
-                  <span className="min-w-0 truncate">{article.title}</span>
-                  <span dir="ltr" className="max-w-[45%] break-all text-xs text-[var(--text-secondary)]">{article.path}</span>
-                </Button>
-              ))}
+            <Field label="یکی از مقاله‌ها یا کتاب‌های سایت" htmlFor="edit-search">
+              <input id="edit-search" type="search" value={editSearch} onChange={(event) => setEditSearch(event.target.value)} placeholder="جست‌وجوی عنوان یا نشانی" className={controlClassName} />
+            </Field>
+            <div className="grid max-h-64 gap-3 overflow-y-auto">
+              {(['media', 'books'] as const).map((id) => {
+                const filtered = articles.filter((article) => article.collection === id && `${article.title} ${article.path}`.toLocaleLowerCase().includes(editSearch.trim().toLocaleLowerCase()))
+                if (filtered.length === 0) return null
+                return (
+                  <section key={id} className="grid gap-2" aria-label={id === 'media' ? 'مقاله‌ها' : 'کتاب‌ها'}>
+                    <h3 className="m-0 text-sm font-bold">{id === 'media' ? 'مقاله‌ها' : 'کتاب‌ها'}</h3>
+                    {filtered.map((article) => (
+                      <Button key={article.path} type="button" variant="secondary" onClick={() => void openExistingArticle(article)} className="min-w-0 justify-between text-start">
+                        <span className="min-w-0 truncate">{article.title}</span>
+                        <span dir="ltr" className="max-w-[45%] break-all text-xs text-[var(--text-secondary)]">{article.path}</span>
+                      </Button>
+                    ))}
+                  </section>
+                )
+              })}
               {articles.length === 0 && (
                 <div className="grid justify-items-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] p-6 text-center">
                   <FileText aria-hidden="true" className="size-8 text-[var(--text-secondary)]" />
@@ -646,6 +980,12 @@ export function EditorPage() {
         <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
           <Card className="grid gap-6">
             <EditorStepHeading step={1} />
+            {draft.editingExisting && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--info)] bg-[var(--surface-alt)] p-3 text-sm">
+                <span><Badge>در حال ویرایش</Badge></span>
+                <span dir="ltr" className="break-all">{articleDirectory({ collection: draft.collection || 'media', path: draft.path, folder: draft.folder })}</span>
+              </div>
+            )}
             <section aria-labelledby="content-choice-heading" className="grid gap-3">
               <h2 id="content-choice-heading" className="m-0 text-lg font-bold">چه چیزی اضافه می‌کنید؟</h2>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -655,6 +995,7 @@ export function EditorPage() {
                     type="button"
                     variant={collection === id ? 'primary' : 'secondary'}
                     aria-pressed={collection === id}
+                    disabled={draft.editingExisting}
                     onClick={() => chooseCollection(id)}
                     className="h-auto min-h-28 justify-start whitespace-normal p-4 text-start"
                   >
@@ -684,13 +1025,13 @@ export function EditorPage() {
                   </div>
 
                   <nav aria-label="دستهٔ فعلی" dir="ltr" className="flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--surface)] px-3 py-2 text-sm">
-                    <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(0)}>content</Button>
+                    <Button type="button" variant="ghost" size="sm" disabled={draft.editingExisting} className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(0)}>content</Button>
                     <span aria-hidden="true">/</span>
-                    <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(0)}>{collection}</Button>
+                    <Button type="button" variant="ghost" size="sm" disabled={draft.editingExisting} className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(0)}>{collection}</Button>
                     {draft.path.map((segment, index) => (
                       <span key={`${segment}-${index}`} className="flex items-center gap-1">
                         <span aria-hidden="true">/</span>
-                        <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(index + 1)}>{segment}</Button>
+                        <Button type="button" variant="ghost" size="sm" disabled={draft.editingExisting} className="min-h-10 px-2 text-[var(--info)]" onClick={() => goTo(index + 1)}>{segment}</Button>
                       </span>
                     ))}
                   </nav>
@@ -751,6 +1092,7 @@ export function EditorPage() {
                                 dir="ltr"
                                 data-folder-name={name}
                                 aria-current={selected ? 'true' : undefined}
+                                disabled={draft.editingExisting}
                                 onFocus={() => setSelectedFolder(name)}
                                 onClick={() => {
                                   update({ path: [...draft.path, name] })
@@ -784,6 +1126,7 @@ export function EditorPage() {
                       data-new-folder-button
                       title="دستهٔ جدید (Alt+N یا Ctrl+Shift+N)"
                       icon={<FolderPlus aria-hidden="true" className="size-4" />}
+                      disabled={draft.editingExisting}
                       onClick={addFolder}
                     >
                       دستهٔ جدید
@@ -825,6 +1168,7 @@ export function EditorPage() {
                       id="article-folder"
                       dir="ltr"
                       value={draft.folder}
+                      disabled={draft.editingExisting}
                       placeholder="my-article"
                       onChange={(event) => changeArticleFolder(event.target.value, event.target.selectionStart ?? event.target.value.length)}
                       onBlur={() => update({ folder: normalizeSegment(draft.folder) })}
@@ -869,6 +1213,12 @@ export function EditorPage() {
       {draft.step === 2 && (
         <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
           <Card className="grid gap-5">
+            {draft.editingExisting && (
+              <div role="status" className="rounded-[var(--radius-md)] border border-[var(--info)] bg-[var(--surface-alt)] p-3 text-sm leading-6">
+                <strong className="mb-1 block">در حال ویرایش مقالهٔ موجود</strong>
+                نشانی و پوشهٔ فایل قفل است و فایل‌های تازهٔ بارگذاری‌شده در ZIP جایگزین مقاله می‌شوند؛ فایل‌هایی که همین‌حال در مخزن هستند دوباره در ZIP اضافه نمی‌شوند. آدرس‌های رسانه تا حد ممکن به حالت نسبی <span dir="ltr">./file</span> برگردانده می‌شوند.
+              </div>
+            )}
             <section aria-label="عنوان مقاله" className="grid gap-3">
               <Field label="اسم مقاله (عنوان)" htmlFor="setting-title" required error={!titleValid ? 'برای ادامه، عنوان مقاله را بنویسید.' : undefined}>
                 <input
@@ -886,6 +1236,21 @@ export function EditorPage() {
                 />
               </Field>
             </section>
+
+            {draft.collection === 'books' && (
+              <section aria-label="تنظیمات کتاب" className="grid gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-4">
+                <strong className="text-sm">تنظیمات کتاب</strong>
+                <Field label="تعداد صفحات" htmlFor="book-page-count" hint="به‌طور خودکار از صفحات این کتاب محاسبه می‌شود.">
+                  <input
+                    id="book-page-count"
+                    value={draft.pages.length === 0 ? '۰' : Math.max(...draft.pages.map((page) => page.number)).toLocaleString('fa-IR')}
+                    readOnly
+                    className={controlClassName}
+                    dir="ltr"
+                  />
+                </Field>
+              </section>
+            )}
 
             <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-light)] border-s-[3px] border-s-[var(--info)] bg-[var(--surface-alt)]">
               <button
@@ -1079,9 +1444,173 @@ export function EditorPage() {
             <p className="m-0 text-sm leading-6 text-[var(--text-secondary)]">
               برای ویرایش، روی هر بخش از پیش‌نمایش کلیک کنید؛ دکمه‌های بالای صفحه ابزارهای نوشتن را در دسترس می‌گذارند.
             </p>
-            <MarkdownEditor value={draft.body} onChange={(body) => update({ body })} previewValue={previewBody} fullMarkdown={markdown} articles={articles} registerFile={registerFile} />
+            {draft.collection === 'books' && (
+              <div className="grid gap-3 lg:grid-cols-[11rem_minmax(0,1fr)]">
+                <nav aria-label="فهرست صفحات کتاب" className="flex max-w-full gap-2 overflow-x-auto pb-1 lg:grid lg:content-start lg:max-h-[36rem] lg:overflow-y-auto lg:overflow-x-hidden">
+                  <button
+                    type="button"
+                    aria-current={activePage === 0 ? 'page' : undefined}
+                    onClick={() => setActivePage(0)}
+                    className={`min-h-11 shrink-0 rounded-[var(--radius-md)] border px-3 py-2 text-sm ${activePage === 0 ? 'border-[var(--brand)] bg-[var(--surface-alt)] font-bold' : 'border-[var(--border-light)] bg-[var(--surface)]'}`}
+                  >
+                    مقدمه
+                  </button>
+                  {[...draft.pages].sort((first, second) => first.number - second.number).map((page, index, sorted) => (
+                    <div key={page.number} className="flex shrink-0 items-center gap-1 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-1 sm:w-full sm:justify-between">
+                      <button
+                        type="button"
+                        aria-current={activePage === index + 1 ? 'page' : undefined}
+                        onClick={() => setActivePage(index + 1)}
+                        className={`min-h-10 flex-1 rounded-[var(--radius-sm)] px-3 text-sm ${activePage === index + 1 ? 'bg-[var(--surface-alt)] font-bold text-[var(--brand)]' : ''}`}
+                      >
+                        صفحهٔ {page.number.toLocaleString('fa-IR')}{page.label ? ` — ${page.label}` : ''}
+                      </button>
+                      <div className="flex items-center">
+                        <IconButton label={`انتقال صفحهٔ ${page.number} به بالا`} onClick={() => movePage(draft.pages.findIndex((item) => item.number === page.number), -1)} disabled={index === 0} className="size-10 min-h-10 p-0"><ChevronUp aria-hidden="true" className="size-4" /></IconButton>
+                        <IconButton label={`انتقال صفحهٔ ${page.number} به پایین`} onClick={() => movePage(draft.pages.findIndex((item) => item.number === page.number), 1)} disabled={index === sorted.length - 1} className="size-10 min-h-10 p-0"><ChevronDown aria-hidden="true" className="size-4" /></IconButton>
+                        <IconButton label={`حذف صفحهٔ ${page.number}`} onClick={() => requestDeletePage(draft.pages.findIndex((item) => item.number === page.number))} className="size-10 min-h-10 p-0"><Trash2 aria-hidden="true" className="size-4" /></IconButton>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="grid shrink-0 gap-2 sm:w-full">
+                    <Button type="button" variant="secondary" title="صفحهٔ بعد (افزودن صفحه) (Alt+P)" icon={<Plus aria-hidden="true" className="size-4" />} onClick={addBookPage} className="w-full">
+                      صفحهٔ بعد (افزودن صفحه) <Kbd>Alt</Kbd><Kbd>P</Kbd>
+                    </Button>
+                    <Button type="button" variant="ghost" onClick={openCustomPage} className="w-full">
+                      افزودن با متن دلخواه
+                    </Button>
+                    {customPageOpen && (
+                      <form
+                        className="grid gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-3"
+                        onSubmit={(event) => { event.preventDefault(); confirmCustomPage() }}
+                        onKeyDown={(event) => { if (event.key === 'Escape') setCustomPageOpen(false) }}
+                      >
+                        <Field label="شمارهٔ صفحه" htmlFor="custom-page-number" error={customPageError || undefined}>
+                          <input id="custom-page-number" type="number" min={1} value={customPageNumber} onChange={(event) => setCustomPageNumber(event.target.value)} className={controlClassName} dir="ltr" />
+                        </Field>
+                        <Field label="متن دلخواه برای نام صفحه (اختیاری)" htmlFor="custom-page-label">
+                          <input id="custom-page-label" value={customPageLabel} onChange={(event) => setCustomPageLabel(event.target.value)} className={controlClassName} />
+                        </Field>
+                        <div className="flex gap-2">
+                          <Button type="submit" variant="primary" size="sm">افزودن صفحه</Button>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => setCustomPageOpen(false)}>انصراف</Button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                </nav>
+                <div className="min-w-0">
+                  {activePage > 0 && (
+                    <div className="mb-3 grid gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-end">
+                      <Field label="شمارهٔ صفحه" htmlFor="active-page-number">
+                        <input
+                          id="active-page-number"
+                          type="number"
+                          min={1}
+                          value={draft.pages[activePage - 1]?.number ?? ''}
+                          onChange={(event) => {
+                            const number = Number(event.target.value)
+                            if (!Number.isInteger(number) || number <= 0 || draft.pages.some((page, index) => index !== activePage - 1 && page.number === number)) return
+                            setDraft((current) => ({
+                              ...current,
+                              pages: current.pages.map((page, index) => index === activePage - 1 ? { ...page, number } : page).sort((first, second) => first.number - second.number),
+                            }))
+                          }}
+                          className={controlClassName}
+                          dir="ltr"
+                        />
+                      </Field>
+                      <Field label="نام دلخواه صفحه (اختیاری)" htmlFor="active-page-label">
+                        <input
+                          id="active-page-label"
+                          value={draft.pages[activePage - 1]?.label ?? ''}
+                          onChange={(event) => {
+                            const label = event.target.value
+                            setDraft((current) => ({
+                              ...current,
+                              pages: current.pages.map((page, index) => index === activePage - 1 ? (label.trim() ? { ...page, label } : { number: page.number, body: page.body }) : page),
+                            }))
+                          }}
+                          className={controlClassName}
+                        />
+                      </Field>
+                      {draft.pages[activePage - 1]?.label && (
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setDraft((current) => ({ ...current, pages: current.pages.map((page, index) => index === activePage - 1 ? { number: page.number, body: page.body } : page) }))}>
+                          پاک کردن نام
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  <MarkdownEditor
+              key={draft.collection === 'books' && activePage > 0 ? `page-${draft.pages[activePage - 1]?.number ?? activePage}` : 'intro'}
+              value={draft.collection === 'books' && activePage > 0 ? draft.pages[activePage - 1]?.body ?? '' : draft.body}
+              onChange={(body) => {
+                if (draft.collection === 'books' && activePage > 0) {
+                  setDraft((current) => ({
+                    ...current,
+                    pages: current.pages.map((page, index) => index === activePage - 1 ? { ...page, body } : page),
+                  }))
+                } else {
+                  update({ body })
+                }
+              }}
+              previewValue={draft.collection === 'books' && activePage > 0 ? previewPageBodies[activePage - 1] ?? '' : previewBody}
+              fullMarkdown={draft.collection === 'books' && activePage > 0 ? draft.pages[activePage - 1]?.body ?? '' : markdown}
+              codeFiles={draft.collection === 'books'
+                ? [
+                    { label: 'index.md', markdown },
+                    ...[...draft.pages].sort((first, second) => first.number - second.number).map((page) => ({
+                      label: `pages/${page.number}.md`,
+                      markdown: page.label ? `---\ntitle: ${JSON.stringify(page.label)}\n---\n\n${page.body.trim()}\n` : page.body,
+                    })),
+                  ]
+                : undefined}
+              articles={articles}
+              registerFile={registerFile}
+              registerSticker={registerSticker}
+              replaceSticker={replaceSticker}
+              unregisterSticker={unregisterSticker}
+                  />
+                  {draft.collection === 'books' && (
+                    <Button type="button" variant="secondary" title="صفحهٔ بعد (افزودن صفحه) (Alt+P)" icon={<Plus aria-hidden="true" className="size-4" />} onClick={addBookPage} className="mt-3 w-full sm:w-auto">
+                      صفحهٔ بعد (افزودن صفحه)
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+            {draft.collection !== 'books' && (
+              <MarkdownEditor
+                value={draft.body}
+                onChange={(body) => update({ body })}
+                previewValue={previewBody}
+                fullMarkdown={markdown}
+                articles={articles}
+                registerFile={registerFile}
+                registerSticker={registerSticker}
+                replaceSticker={replaceSticker}
+                unregisterSticker={unregisterSticker}
+              />
+            )}
           </Card>
         </div>
+      )}
+
+      {deletePageIndex !== null && (
+        <Modal
+          title="حذف صفحه؟"
+          open
+          onClose={() => setDeletePageIndex(null)}
+          className="max-w-md"
+        >
+          <p className="m-0 text-sm leading-6 text-[var(--text-secondary)]">
+            صفحهٔ {deletePageIndex + 1} و متن آن حذف می‌شود؛ شمارهٔ صفحات بعدی مجدداً پیوسته می‌گردد.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setDeletePageIndex(null)}>لغو</Button>
+            <Button type="button" variant="danger" onClick={confirmDeletePage}>حذف صفحه</Button>
+          </div>
+        </Modal>
       )}
 
       {/* ───────── 4. export */}
@@ -1089,10 +1618,25 @@ export function EditorPage() {
         <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
         <Card className="grid gap-4">
           <EditorStepHeading step={4} />
+          {draft.editingExisting && (
+            <p role="status" className="m-0 rounded-[var(--radius-md)] border border-[var(--info)] bg-[var(--surface-alt)] p-3 text-sm">
+              این فایل‌ها روی مقالهٔ موجود می‌نشینند (جایگزین می‌شوند).
+            </p>
+          )}
           {!titleValid && <p role="alert" className="m-0 text-sm text-[var(--danger)]">عنوان مقاله خالی است؛ در مرحلهٔ «تنظیمات» آن را بنویسید.</p>}
           {missingFiles.length > 0 && (
             <p role="alert" className="m-0 text-sm text-[var(--danger)]">
               این فایل‌ها در متن هستند ولی انتخاب نشده‌اند (بعد از بارگذاری دوبارهٔ صفحه فایل‌ها از دست می‌روند): <span dir="ltr">{missingFiles.join(', ')}</span>
+            </p>
+          )}
+          {missingStickerKeys.length > 0 && (
+            <p role="alert" className="m-0 text-sm text-[var(--danger)]">
+              این کلیدهای استیکر در متن هستند ولی ثبت نشده‌اند: <span dir="ltr">{missingStickerKeys.map((key) => `{${key}}`).join(', ')}</span>
+            </p>
+          )}
+          {missingPageFiles.length > 0 && (
+            <p role="alert" className="m-0 text-sm text-[var(--danger)]">
+              این فایل‌های رسانه در صفحات کتاب انتخاب نشده‌اند: <span dir="ltr">{missingPageFiles.join(', ')}</span>
             </p>
           )}
           <p className="m-0 text-sm text-[var(--text-secondary)]">
@@ -1105,6 +1649,12 @@ export function EditorPage() {
             </Button>
             <Button type="button" icon={<Copy aria-hidden="true" className="size-4" />} onClick={() => void copyMarkdown()}>
               کپی متن index.md
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setInstallTutorialOpen(true)}>
+              آموزش نصب مقاله
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setConfirmStartOver(true)}>
+              شروع یک مقالهٔ دیگر
             </Button>
           </div>
           <details>
@@ -1134,6 +1684,79 @@ export function EditorPage() {
           )}
         </div>
       </footer>
+
+      <Modal
+        title="آموزش نصب مقاله"
+        open={installTutorialOpen}
+        onClose={() => setInstallTutorialOpen(false)}
+        className="max-w-3xl"
+      >
+        <ol className="m-0 grid list-decimal gap-5 pe-5 text-sm leading-7">
+          <li className="grid gap-2">
+            <strong>فایل zip را در ریشهٔ پروژه استخراج کنید</strong>
+            {draft.editingExisting
+              ? <p className="m-0 text-[var(--text-secondary)]">فایل‌های داخل آن روی مسیرهای مقالهٔ موجود جایگزین می‌شوند؛ نسخهٔ قبلی را پیش از جایگزینی نگه دارید.</p>
+              : <p className="m-0 text-[var(--text-secondary)]">پس از استخراج، پوشه‌های زیر در ریشهٔ پروژه کنار هم قرار می‌گیرند.</p>}
+            <pre dir="ltr" className="m-0 max-h-72 overflow-auto whitespace-pre rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-4 text-xs leading-6">{tree}</pre>
+          </li>
+          {Object.keys(runtimeStickers).length > 0 && (
+            <li className="grid gap-2">
+              <strong>استیکرهای تازه را اضافه کنید</strong>
+              <p className="m-0 text-[var(--text-secondary)]">
+                ZIP فایل‌های زیر را در <code dir="ltr">src/emojis/</code> می‌گذارند و نیز <code dir="ltr">src/emojis/emojis.ts</code> را با رجیستری کامل جایگزین می‌کند:
+              </p>
+              <div className="flex flex-wrap gap-2" dir="ltr">
+                {Object.values(runtimeStickers).map((sticker) => (
+                  <code key={sticker.fileName} className="rounded-[var(--radius-sm)] bg-[var(--surface-alt)] px-2 py-1 text-xs">{sticker.fileName}</code>
+                ))}
+              </div>
+            </li>
+          )}
+          <li className="grid gap-3">
+            <strong>پیش‌نمایش و بررسی را اجرا کنید</strong>
+            {[
+              ['npm ci', 'نصب وابسته‌ها؛ فقط اگر وابسته‌ها تغییر کرده‌اند یا checkout تازه است'],
+              ['npm run dev', 'پیش‌نمایش محلی با بازسازی خودکار محتوا'],
+              ['npm run checkLinks', 'بررسی لینک‌های شکسته و صفحات ناموجود کتاب'],
+            ].map(([command, hint]) => (
+              <div key={command} className="grid gap-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <code dir="ltr" className="min-w-0 flex-1 overflow-x-auto rounded-[var(--radius-sm)] bg-[var(--surface-alt)] px-3 py-2 text-xs">{command}</code>
+                  <IconButton label={`کپی دستور ${command}`} onClick={() => void copyInstallCommand(command)}><Copy aria-hidden="true" className="size-4" /></IconButton>
+                </div>
+                <span className="text-xs text-[var(--text-secondary)]">{hint}</span>
+              </div>
+            ))}
+          </li>
+          <li className="grid gap-3">
+            <strong>محتوا را منتشر کنید</strong>
+            {([
+              collection === 'books'
+                ? ['npm run publishBook -- ' + draft.folder, 'ثبت انتشار کتاب و به‌روزرسانی رجیستری محتوا']
+                : ['npm run publishMedia -- ' + draft.folder, 'ثبت انتشار مقاله و به‌روزرسانی رجیستری محتوا'],
+              collection === 'books'
+                ? ['npm run deleteBook -- ' + draft.folder, 'حذف کامل کتاب در صورت نیاز']
+                : ['npm run deleteMedia -- ' + draft.folder, 'حذف کامل مقاله در صورت نیاز'],
+              ['git add -A && git commit -m "Publish ' + draft.folder + '" && git push origin main', 'ذخیره، کامیت و ارسال تغییرات روی branch اصلی'],
+            ] as [string, string][]).map(([command, hint]) => (
+              <div key={command} className="grid gap-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <code dir="ltr" className="min-w-0 flex-1 overflow-x-auto rounded-[var(--radius-sm)] bg-[var(--surface-alt)] px-3 py-2 text-xs">{command}</code>
+                  <IconButton label={`کپی دستور ${command}`} onClick={() => void copyInstallCommand(command)}><Copy aria-hidden="true" className="size-4" /></IconButton>
+                </div>
+                <span className="text-xs text-[var(--text-secondary)]">{hint}</span>
+              </div>
+            ))}
+          </li>
+          <li>
+            <strong>نتیجه را روی سایت منتشرشده بررسی کنید</strong>
+            <span className="text-[var(--text-secondary)]">
+              {' '}پس از push و پایان build هاست، نشانی <code dir="ltr">{collection ? `${collection === 'books' ? '/books' : '/media'}/${[...draft.path, draft.folder].filter(Boolean).join('/')}` : '/'}</code> را باز کنید.
+              {collection === 'books' && <> برای کتاب‌ها مسیر صفحهٔ <code dir="ltr">/1</code> تا <code dir="ltr">/{draft.pages.length}</code> را هم بررسی کنید.</>}
+            </span>
+          </li>
+        </ol>
+      </Modal>
 
       <Modal
         title="شروع پیش‌نویس تازه"

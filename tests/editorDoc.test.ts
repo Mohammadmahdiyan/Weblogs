@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   articleDirectory,
   articleExists,
+  buildEmojiRegistrySource,
   buildFrontmatter,
   buildMarkdown,
   childFolders,
@@ -9,7 +10,12 @@ import {
   exportEntries,
   isValidSegment,
   normalizeSegment,
+  nextPageNumber,
   parseMarkdownDocument,
+  parseMarkdownFile,
+  reversePublishedMediaUrls,
+  renumberPagesAfterDelete,
+  reorderPage,
   sanitizeSegmentWhileTyping,
   safeFileName,
   zipFileName,
@@ -48,6 +54,46 @@ describe('folder names', () => {
     expect(safeFileName('My Photo (1).JPG')).toBe('My-Photo-1.jpg')
     expect(safeFileName('عکس.png')).toBe('file.png')
     expect(safeFileName('a.png', new Set(['a.png', 'a-2.png']))).toBe('a-3.png')
+  })
+})
+
+describe('local Markdown files', () => {
+  it('round-trips our Markdown output, including fields and unknown frontmatter', () => {
+    const settings = {
+      ...emptySettings(),
+      title: 'عنوان آزمایشی',
+      tags: ['الف', 'a: b'],
+      suggestions: ['پرسش: اول', 'دوم'],
+      description: 'خلاصه',
+      readingTime: '5',
+      lang: 'ar' as const,
+      dir: 'rtl' as const,
+      cover: 'cover.jpg',
+    }
+    const original = buildMarkdown(settings, 'بدنه\n', undefined, ['sources:\n  - name: test\n    url: https://example.com/a:b'])
+    const parsed = parseMarkdownFile(original)
+    const roundTrip = buildMarkdown(parsed.settings, parsed.body, parsed.pageCount, parsed.extraFrontmatter)
+    expect(roundTrip).toBe(original)
+  })
+
+  it('handles BOM, CRLF, no frontmatter and no title', () => {
+    expect(parseMarkdownFile('\uFEFF---\r\nunknown: true\r\nnumber: 12\r\n---\r\n\r\nبدنه')).toMatchObject({
+      settings: { title: '' },
+      body: 'بدنه',
+      extraFrontmatter: ['unknown: true', 'number: 12'],
+    })
+    expect(parseMarkdownFile('\uFEFFبدنه بدون عنوان').body).toBe('بدنه بدون عنوان')
+  })
+
+  it('parses quoted values and preserves unknown quoted colon values', () => {
+    const parsed = parseMarkdownFile(['---', 'description: "خلاصه: کامل"', 'unknown: \'a: b\'', 'tags: [فارسی, "a: b"]', '---', '', '# عنوان', '', 'متن'].join('\n'))
+    expect(parsed.settings.description).toBe('خلاصه: کامل')
+    expect(parsed.settings.tags).toEqual(['فارسی', 'a: b'])
+    expect(parsed.extraFrontmatter).toEqual(["unknown: 'a: b'"])
+  })
+
+  it('best-effort reverses published media URLs to relative addresses', () => {
+    expect(reversePublishedMediaUrls('![]( /Weblogs/media/test/a.jpg )', 'media', 'test')).toContain('./a.jpg')
   })
 })
 
@@ -102,6 +148,7 @@ describe('index.md', () => {
     expect(frontmatter).toBe(
       ['---', 'tags: []', 'description: "خلاصه متن"', 'readingTime: 5', 'show: false', 'lang: en', 'dir: ltr', 'coverEmbed: "https://youtu.be/x"', 'cover: "https://example.com/a.jpg"', '---'].join('\n'),
     )
+    expect(buildFrontmatter(emptySettings(), 3)).toBe('---\ntags: []\npageCount: 3\n---')
   })
 })
 
@@ -115,6 +162,99 @@ describe('the zip', () => {
       'content/media/lives-nour/new-folder/my-article/cover.jpg',
     ])
     expect(zipFileName('my-article')).toBe('my-article.zip')
+  })
+
+  it('exports contiguous book pages and page media under pages/', () => {
+    const entries = exportEntries({
+      collection: 'books',
+      path: ['library'],
+      folder: 'my-book',
+      markdown: '# My book',
+      assets: [{ name: 'cover.jpg', data: new Uint8Array([1]) }],
+      pages: ['صفحهٔ اول', 'صفحهٔ دوم'],
+      pageAssets: [{ name: 'figure.png', data: new Uint8Array([2]) }],
+    })
+    expect(entries.map((entry) => entry.path)).toEqual([
+      'content/books/library/my-book/index.md',
+      'content/books/library/my-book/cover.jpg',
+      'content/books/library/my-book/pages/1.md',
+      'content/books/library/my-book/pages/2.md',
+      'content/books/library/my-book/pages/figure.png',
+    ])
+  })
+
+  it('exports a custom-numbered page with title frontmatter', () => {
+    const entries = exportEntries({
+      collection: 'books',
+      path: [],
+      folder: 'my-book',
+      markdown: '# My book',
+      assets: [],
+      pages: [{ number: 37, label: 'فصل آخر', body: 'متن صفحه' }],
+    })
+    const page = entries.find((entry) => entry.path.endsWith('/pages/37.md'))
+    expect(page).toBeDefined()
+    expect(new TextDecoder().decode(page?.data)).toBe('---\ntitle: "فصل آخر"\n---\n\nمتن صفحه\n')
+  })
+})
+
+describe('emoji registry source', () => {
+  it('exports sticker files and the regenerated registry into the zip entries', () => {
+    const source = buildEmojiRegistrySource({ '😂': 'funnyface.svg' }, [{ key: 'ali-smile', file: 'ali-smile.webp' }])
+    const entries = exportEntries({
+      collection: 'media',
+      path: [],
+      folder: 'article',
+      markdown: '# article',
+      assets: [],
+      emojiAssets: [{ name: 'ali-smile.webp', data: new Uint8Array([1, 2, 3]) }],
+      emojiRegistrySource: source,
+    })
+    expect(entries.map((entry) => entry.path)).toEqual([
+      'content/media/article/index.md',
+      'src/emojis/ali-smile.webp',
+      'src/emojis/emojis.ts',
+    ])
+  })
+
+  it('keeps existing entries, adds entries in stable order, and escapes quotes', () => {
+    const source = buildEmojiRegistrySource(
+      { '😂': 'funnyface.svg', "ali's": 'ali.svg' },
+      [{ key: 'ali-smile', file: 'ali-smile.png' }, { key: "quote's", file: "it's.png" }],
+    )
+    expect(source).toContain("'😂': 'funnyface.svg'")
+    expect(source).toContain("'ali\\'s': 'ali.svg'")
+    expect(source).toContain("'ali-smile': 'ali-smile.png'")
+    expect(source).toContain("'quote\\'s': 'it\\'s.png'")
+    expect(source.indexOf("'😂'")).toBeLessThan(source.indexOf("'ali-smile'"))
+  })
+
+  it('overwrites an existing key only for the matching added key', () => {
+    const source = buildEmojiRegistrySource({ '😂': 'old.svg' }, [{ key: '😂', file: 'new.webp' }])
+    expect(source.match(/'😂':/g)).toHaveLength(1)
+    expect(source).toContain("'😂': 'new.webp'")
+  })
+})
+
+describe('book pages', () => {
+  it('calculates the next number for empty, sequential, labeled, and gapped pages', () => {
+    expect(nextPageNumber([])).toBe(1)
+    expect(nextPageNumber([{ number: 1, body: 'الف' }, { number: 2, body: 'ب' }])).toBe(3)
+    expect(nextPageNumber([{ number: 1, body: 'الف' }, { number: 2, label: 'فصل دوم', body: 'ب' }])).toBe(3)
+    expect(nextPageNumber([{ number: 1, body: 'الف' }, { number: 5, body: 'پنج' }])).toBe(6)
+  })
+
+  it('uses the highest used number as a duplicate guard for nextPageNumber', () => {
+    expect(nextPageNumber([{ number: 1, body: 'الف' }, { number: 3, body: 'ب' }, { number: 3, body: 'تکراری' }])).toBe(4)
+  })
+
+  it('renumbers pages after delete and keeps every remaining body', () => {
+    expect(renumberPagesAfterDelete(['یک', 'دو', 'سه'], 1)).toEqual(['یک', 'سه'])
+  })
+
+  it('moves a page and keeps an array of contiguous page bodies', () => {
+    expect(reorderPage(['یک', 'دو', 'سه'], 0, 2)).toEqual(['دو', 'سه', 'یک'])
+    expect(reorderPage(['یک', 'دو'], 0, 0)).toEqual(['یک', 'دو'])
   })
 })
 

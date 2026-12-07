@@ -106,6 +106,18 @@ List variants are `check`, `number`, and `bullet`. Ordinary Markdown lists are s
 
 The modal uses a native dialog for focus trapping and Escape-to-close. Popovers use a keyboard-operable disclosure.
 
+## Inline formatting and stickers
+
+```md
+||متن سانسور شده||
+||متن سفارشی||{متن انیمیشن:عبارت وقتی فاش شد}
+||متن بدون متن انیمیشن||{متن انیمیشن:}
+:tooltip[واژه]{text="راهنمای واژه"}
+{ali-smile}
+```
+
+The editor selection toolbar wraps text with quote, spoiler, bold, italic, strikethrough, link and tooltip actions. Spoiler text is optional: no directive uses the default revealed phrase «نعوذ بالله»; an empty animation directive reveals no phrase. Sticker keys that are emoji characters are written directly or in braces. Latin names are written as `{name}` and registered in `src/emojis/emojis.ts`.
+
 ## Media
 
 ```md

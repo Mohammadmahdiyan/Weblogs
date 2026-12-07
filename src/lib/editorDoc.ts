@@ -60,6 +60,13 @@ export interface ArticleSettings {
   cover: string
 }
 
+export interface ParsedMarkdownFile {
+  settings: ArticleSettings
+  body: string
+  extraFrontmatter: string[]
+  pageCount?: number
+}
+
 export const emptySettings = (): ArticleSettings => ({
   title: '',
   tags: [],
@@ -73,48 +80,88 @@ export const emptySettings = (): ArticleSettings => ({
   cover: '',
 })
 
-/** Parse a local `index.md` back into the editor. Unknown frontmatter keys are ignored. */
-export function parseMarkdownDocument(markdown: string): { settings: ArticleSettings; body: string } {
+/** Hand-written parser for local Markdown frontmatter. It avoids dependencies and keeps unknown YAML blocks intact. */
+export function parseMarkdownFile(markdown: string): ParsedMarkdownFile {
   const settings = emptySettings()
-  let body = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
-  if (body.startsWith('---\n')) {
+  const extraFrontmatter: string[] = []
+  let pageCount: number | undefined
+  let body = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+
+  if (body.startsWith('---\n') || body === '---') {
     const end = body.indexOf('\n---', 4)
     if (end >= 0) {
       const frontmatter = body.slice(4, end).replace(/\r/g, '')
-      body = body.slice(end + 4).replace(/^\r?\n/, '')
-      let inSuggestions = false
-      for (const rawLine of frontmatter.split('\n')) {
-        const line = rawLine.trimEnd()
-        if (/^suggestions\s*:/.test(line)) {
-          inSuggestions = true
+      body = body.slice(end + 4).replace(/^(?:\r?\n)+/, '')
+      const lines = frontmatter.split('\n')
+      const known = new Set(['tags', 'suggestions', 'description', 'readingTime', 'show', 'lang', 'dir', 'coverEmbed', 'cover', 'pageCount'])
+      let index = 0
+      while (index < lines.length) {
+        const line = lines[index]
+        const match = /^([A-Za-z][A-Za-z0-9_-]*)\s*:/.exec(line)
+        if (!match) {
+          index += 1
           continue
         }
-        if (inSuggestions && /^ {2}- /.test(rawLine)) {
-          settings.suggestions.push(readYamlScalar(rawLine.replace(/^ {2}- /, '').trim()))
+        const key = match[1]
+        if (!known.has(key)) {
+          const block = [line]
+          index += 1
+          while (index < lines.length && !/^([A-Za-z][A-Za-z0-9_-]*)\s*:/.test(lines[index])) {
+            block.push(lines[index])
+            index += 1
+          }
+          extraFrontmatter.push(block.join('\n'))
           continue
         }
-        if (inSuggestions && rawLine && !rawLine.startsWith(' ')) inSuggestions = false
-        const match = /^([A-Za-z]+):\s*(.*)$/.exec(line)
-        if (!match) continue
-        const [, key, raw] = match
-        const value = readYamlScalar(raw)
-        if (key === 'tags' && raw.trim().startsWith('[') && raw.trim().endsWith(']')) settings.tags = parseYamlList(raw.trim())
-        else if (key === 'description') settings.description = value
-        else if (key === 'readingTime') settings.readingTime = value
-        else if (key === 'show') settings.hidden = value === 'false'
-        else if (key === 'lang' && (value === 'fa' || value === 'en' || value === 'ar')) settings.lang = value
-        else if (key === 'dir' && (value === 'rtl' || value === 'ltr')) settings.dir = value
-        else if (key === 'coverEmbed') settings.coverEmbed = value
-        else if (key === 'cover') settings.cover = value
+        const raw = line.slice(match[0].length).trim()
+        if (key === 'tags') {
+          settings.tags = parseYamlList(raw)
+        } else if (key === 'suggestions') {
+          index += 1
+          while (index < lines.length) {
+            const item = /^ {2}-\s*(.*)$/.exec(lines[index]) ?? /^-\s*(.*)$/.exec(lines[index])
+            if (!item) break
+            settings.suggestions.push(readYamlScalar(item[1].trim()))
+            index += 1
+          }
+          continue
+        } else if (key === 'description') {
+          settings.description = readYamlScalar(raw)
+        } else if (key === 'readingTime') {
+          settings.readingTime = /^\d+$/.test(raw) ? String(Number(raw)) : ''
+        } else if (key === 'show') {
+          settings.hidden = readYamlScalar(raw).toLowerCase() === 'false'
+        } else if (key === 'lang' && (raw === 'fa' || raw === 'en' || raw === 'ar')) {
+          settings.lang = raw
+        } else if (key === 'dir' && (raw === 'rtl' || raw === 'ltr')) {
+          settings.dir = raw
+        } else if (key === 'coverEmbed') {
+          settings.coverEmbed = readYamlScalar(raw)
+        } else if (key === 'cover') {
+          settings.cover = readYamlScalar(raw)
+        } else if (key === 'pageCount') {
+          const parsedCount = Number(raw)
+          if (Number.isInteger(parsedCount) && parsedCount > 0) pageCount = parsedCount
+        }
+        index += 1
       }
     }
   }
+
   const titleLine = body.match(/(?:^|\n)#\s+(.+)$/m)
   if (titleLine) {
     settings.title = titleLine[1].trim()
     body = body.replace(/^\s*#\s+.+(?:\r?\n)?/, '').trimStart()
   }
-  return { settings, body }
+  return pageCount === undefined
+    ? { settings, body, extraFrontmatter }
+    : { settings, body, extraFrontmatter, pageCount }
+}
+
+/** Parse a local `index.md` back into the editor. Unknown frontmatter keys are ignored. */
+export function parseMarkdownDocument(markdown: string): { settings: ArticleSettings; body: string } {
+  const parsed = parseMarkdownFile(markdown)
+  return { settings: parsed.settings, body: parsed.body }
 }
 
 function readYamlScalar(value: string): string {
@@ -158,7 +205,7 @@ function scalar(value: string): string {
 }
 
 /** The frontmatter block: only the settings that were filled in (`tags` is always there, as `[]` when empty). */
-export function buildFrontmatter(settings: ArticleSettings): string {
+export function buildFrontmatter(settings: ArticleSettings, pageCount?: number, extraFrontmatter: readonly string[] = []): string {
   const lines = [`tags: [${settings.tags.map((tag) => scalar(tag)).join(', ')}]`]
   if (settings.suggestions.length > 0) {
     lines.push('suggestions:', ...settings.suggestions.map((suggestion) => `  - ${scalar(suggestion)}`))
@@ -170,13 +217,18 @@ export function buildFrontmatter(settings: ArticleSettings): string {
   if (settings.dir) lines.push(`dir: ${settings.dir}`)
   if (settings.coverEmbed.trim()) lines.push(`coverEmbed: ${JSON.stringify(settings.coverEmbed.trim())}`)
   if (settings.cover.trim()) lines.push(`cover: ${JSON.stringify(settings.cover.trim())}`)
+  if (pageCount !== undefined && pageCount > 0) lines.push(`pageCount: ${pageCount}`)
+  for (const block of extraFrontmatter) {
+    const trimmed = block.trimEnd()
+    if (trimmed) lines.push(trimmed)
+  }
   return `---\n${lines.join('\n')}\n---`
 }
 
 /** The whole `index.md`: frontmatter, then `# title`, then the text. */
-export function buildMarkdown(settings: ArticleSettings, body: string): string {
+export function buildMarkdown(settings: ArticleSettings, body: string, pageCount?: number, extraFrontmatter: readonly string[] = []): string {
   const title = settings.title.trim().replace(/\s+/g, ' ')
-  return `${buildFrontmatter(settings)}\n\n# ${title}\n\n${body.trim()}\n`
+  return `${buildFrontmatter(settings, pageCount, extraFrontmatter)}\n\n# ${title}\n\n${body.trim()}\n`
 }
 
 export interface ExportInput {
@@ -189,11 +241,47 @@ export interface ExportInput {
   markdown: string
   /** Files that sit next to `index.md` (pictures, videos, `cover.jpg` …). */
   assets: readonly { name: string; data: Uint8Array }[]
+  /** New editor stickers copied into src/emojis/. */
+  emojiAssets?: readonly { name: string; data: Uint8Array }[]
+  emojiRegistrySource?: string
+  /** Book-only page bodies. Objects keep an optional title and a custom page number. */
+  pages?: readonly (string | BookPageDraft)[]
+  /** Optional media copied below each book page directory. */
+  pageAssets?: readonly { name: string; data: Uint8Array }[]
 }
 
 /** `content/<collection>/<folders…>/<folder>` */
 export const articleDirectory = (input: Pick<ExportInput, 'collection' | 'path' | 'folder'>): string =>
   ['content', input.collection, ...input.path, input.folder].join('/')
+
+export interface BookPageDraft {
+  number: number
+  label?: string
+  body: string
+}
+
+export interface AddedEmoji {
+  key: string
+  file: string
+}
+
+export function buildEmojiRegistrySource(existing: Readonly<Record<string, string>>, added: readonly AddedEmoji[]): string {
+  const entries = new Map<string, string>()
+  for (const [key, file] of Object.entries(existing)) entries.set(key, file)
+  for (const item of added) entries.set(item.key, item.file)
+  const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+  const lines = [...entries].map(([key, file]) => `  '${escape(key)}': '${escape(file)}',`)
+  return [
+    '/**',
+    " * Stickers available in articles. Write the emoji itself (😂) or `{name}` in Markdown.",
+    " * Supported files: svg, png, jpg, jpeg, webp, gif.",
+    ' */',
+    'export const emojis: Readonly<Record<string, string>> = {',
+    ...lines,
+    '}',
+    '',
+  ].join('\n')
+}
 
 /** The files of the zip: `content/<collection>/<folders…>/<folder>/index.md`, and the assets next to it. */
 export function exportEntries(input: ExportInput): ZipEntry[] {
@@ -201,7 +289,60 @@ export function exportEntries(input: ExportInput): ZipEntry[] {
   return [
     { path: `${directory}/index.md`, data: new TextEncoder().encode(input.markdown) },
     ...input.assets.map((asset) => ({ path: `${directory}/${asset.name}`, data: asset.data })),
+    ...(input.pages ?? []).map((page, index) => {
+      if (typeof page === 'string') {
+        return {
+          path: `${directory}/pages/${index + 1}.md`,
+          data: new TextEncoder().encode(page),
+        }
+      }
+      const label = page.label?.trim()
+      const text = label ? `---\ntitle: ${JSON.stringify(label)}\n---\n\n${page.body.trim()}\n` : `${page.body.trim()}\n`
+      return {
+        path: `${directory}/pages/${page.number}.md`,
+        data: new TextEncoder().encode(text),
+      }
+    }),
+    ...(input.pageAssets ?? []).map((asset) => ({ path: `${directory}/pages/${asset.name}`, data: asset.data })),
+    ...(input.emojiAssets ?? []).map((asset) => ({ path: `src/emojis/${asset.name}`, data: asset.data })),
+    ...(input.emojiRegistrySource ? [{ path: 'src/emojis/emojis.ts', data: new TextEncoder().encode(input.emojiRegistrySource) }] : []),
   ]
+}
+
+export function nextPageNumber(pages: readonly (number | BookPageDraft | { number: number })[]): number {
+  if (pages.length === 0) return 1
+  const numbers = pages.map((page) => typeof page === 'number' ? page : page.number)
+  const highest = Math.max(...numbers)
+  const last = typeof pages[pages.length - 1] === 'number'
+    ? (pages[pages.length - 1] as number)
+    : (pages[pages.length - 1] as { number: number }).number
+  return Math.max(last + 1, highest + 1)
+}
+
+export function renumberPagesAfterDelete<T extends string | BookPageDraft>(pages: readonly T[], deletedIndex: number): T[] {
+  if (deletedIndex < 0 || deletedIndex >= pages.length) return [...pages]
+  const wasContiguous = pages.every((page, index) => typeof page === 'string' || page.number === index + 1)
+  const next = pages.filter((_page, index) => index !== deletedIndex)
+  if (typeof next[0] !== 'object' || !wasContiguous) return next
+  return next.map((page, index) => typeof page === 'string'
+    ? page
+    : ({ ...((page as unknown as BookPageDraft)), number: index + 1 }) as T) as T[]
+}
+
+export function reorderPage<T extends string | BookPageDraft>(pages: readonly T[], fromIndex: number, toIndex: number): T[] {
+  if (fromIndex < 0 || fromIndex >= pages.length || toIndex < 0 || toIndex >= pages.length || fromIndex === toIndex) return [...pages]
+  const next = [...pages]
+  const [page] = next.splice(fromIndex, 1)
+  next.splice(toIndex, 0, page)
+  return next
+}
+
+/** Best-effort reverse of build-content's public media URLs for the editor. */
+export function reversePublishedMediaUrls(markdown: string, collection: string, slug: string): string {
+  const slugPattern = slug.split('/').map((segment) => encodeURIComponent(segment)).join('/')
+  const escapedSlug = slugPattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(`/(?:${collection}|(?:media|books)-media)/${escapedSlug}/(?:pages/)?([^?#\\s)\\]}"']+)`, 'g')
+  return markdown.replace(pattern, (_match, file: string) => `./${file}`)
 }
 
 export const zipFileName = (folder: string): string => `${folder}.zip`

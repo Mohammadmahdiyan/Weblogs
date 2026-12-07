@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Menu, Pencil, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, FilePenLine, Menu, Plus, X } from 'lucide-react'
 import { clsx } from 'clsx'
 import siteConfig from '../site.config'
 import { ThemeToggle } from './ThemeControls'
@@ -136,11 +136,11 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
             ساخت مقالهٔ جدید (md)
           </Link>
           <Link
-            to="/editor?edit=1"
+            to="/editor?mode=edit"
             onClick={onClose}
             className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] px-3 py-3 text-start font-semibold text-[var(--text)] no-underline hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)]"
           >
-            <Pencil aria-hidden="true" className="size-5" />
+            <FilePenLine aria-hidden="true" className="size-5" />
             ویرایش مقالهٔ موجود
           </Link>
         </div>
@@ -203,12 +203,12 @@ function Header() {
               <Plus aria-hidden="true" className="size-5" />
             </Link>
             <Link
-              to="/editor?edit=1"
+              to="/editor?mode=edit"
               aria-label="ویرایش مقالهٔ موجود یا فایل md"
               title="ویرایش مقالهٔ موجود یا فایل md"
               className="hidden size-10 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-light)] text-[var(--text-secondary)] no-underline hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--info)] md:inline-flex"
             >
-              <Pencil aria-hidden="true" className="size-5" />
+              <FilePenLine aria-hidden="true" className="size-5" />
             </Link>
             <StoryButton key={currentStory?.id ?? 'no-story'} data={currentStory} />
             <StyleSwitcher />

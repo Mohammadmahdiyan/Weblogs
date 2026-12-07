@@ -9,10 +9,12 @@ export function Mini({ miniSize = 'medium', miniPlacement = 'top', children }: {
   return <span className="md-mini" data-size={miniSize} data-placement={miniPlacement}>{children}</span>
 }
 
-// Every svg in src/emojis/ → its built URL. Names come from src/emojis/emojis.ts.
-const emojiUrls = import.meta.glob('../../emojis/*.svg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+import { runtimeEmojiUrl } from '../../lib/emojiRegistry'
 
-/** Inline sticker: an emoji (😂 or {😂}) → the svg registered for it. */
+// Every supported sticker in src/emojis/ → its built URL. Names come from src/emojis/emojis.ts.
+const emojiUrls = import.meta.glob('../../emojis/*.{svg,png,jpg,jpeg,webp,gif}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+
+/** Inline sticker: a registered emoji or named key. */
 export function Emoji({
   emojiName = '',
   emojiFile = '',
@@ -22,7 +24,7 @@ export function Emoji({
   emojiFile?: string
   emojiLiteral?: string
 }) {
-  const url = emojiUrls[`../../emojis/${emojiFile}`]
+  const url = runtimeEmojiUrl(emojiName) ?? emojiUrls[`../../emojis/${emojiFile}`]
   if (!url) return <>{emojiLiteral ?? `{${emojiName}}`}</>
   return <img src={url} alt={emojiName} title={emojiName} draggable={false} className="md-emoji" />
 }
