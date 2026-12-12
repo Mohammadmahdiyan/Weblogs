@@ -340,6 +340,7 @@ export function MarkdownEditor({
     }
 
     if (element.group === 'text') {
+      if (element.action.type === 'wrap' && localStart === localEnd) return
       const edit = applyAction(element.action, blockText, localStart, localEnd)
       if (block && active !== null) {
         commit(replaceRange(value, block.start, block.end, edit.value, [edit.start, edit.end]), block.start, active)
@@ -354,7 +355,7 @@ export function MarkdownEditor({
 
   function handleElementClick(element: EditorElement) {
     const selectedText = window.getSelection()?.toString().trim() ?? ''
-    if (element.group === 'text' && previewSelection && selectedText && element.action.type === 'wrap') {
+    if (element.group === 'text' && selectedText && element.action.type === 'wrap') {
       const command = element.id === 'bold' ? 'bold' : element.id === 'italic' ? 'italic' : element.id === 'strike' ? 'strikeThrough' : null
       const selection = window.getSelection()
       if (command && selection?.anchorNode && editorRef.current?.contains(selection.anchorNode)) {
@@ -362,7 +363,8 @@ export function MarkdownEditor({
         const editor = selection.anchorNode instanceof Element
           ? selection.anchorNode.closest<HTMLElement>('[contenteditable="true"]')
           : selection.anchorNode.parentElement?.closest<HTMLElement>('[contenteditable="true"]')
-        if (editor) updateBlock(previewSelection.index, serializeEditableHtml(editor))
+        const editorIndex = [...editableRefs.current].find(([, element]) => element === editor)?.[0]
+        if (editor && editorIndex !== undefined) updateBlock(editorIndex, serializeEditableHtml(editor))
         setPreviewSelection(null)
         return
       }
