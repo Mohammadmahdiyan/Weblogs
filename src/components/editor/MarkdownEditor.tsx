@@ -430,10 +430,10 @@ export function MarkdownEditor({
                     <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={activeBlock === index} />
                   </div>
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                    <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-3.5" /></span>
-                    <IconButton label="حذف بلوک" onClick={() => deleteBlock(index)}><Trash2 aria-hidden="true" className="size-3.5" /></IconButton>
-                    <IconButton label="انتقال بلوک به بالا" disabled={index === 0} onClick={() => reorderBlock(index, -1)}><ArrowUp aria-hidden="true" className="size-3.5" /></IconButton>
-                    <IconButton label="انتقال بلوک به پایین" disabled={index === blocks.length - 1} onClick={() => reorderBlock(index, 1)}><ArrowDown aria-hidden="true" className="size-3.5" /></IconButton>
+                    <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-5" /></span>
+                    <IconButton label="حذف بلوک" className="size-11 min-h-11 p-0" onClick={() => deleteBlock(index)}><Trash2 aria-hidden="true" className="size-5" /></IconButton>
+                    <IconButton label="انتقال بلوک به بالا" disabled={index === 0} className="size-11 min-h-11 p-0" onClick={() => reorderBlock(index, -1)}><ArrowUp aria-hidden="true" className="size-5" /></IconButton>
+                    <IconButton label="انتقال بلوک به پایین" disabled={index === blocks.length - 1} className="size-11 min-h-11 p-0" onClick={() => reorderBlock(index, 1)}><ArrowDown aria-hidden="true" className="size-5" /></IconButton>
                   </div>
                 </div>
 
