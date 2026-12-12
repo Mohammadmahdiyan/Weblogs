@@ -63,7 +63,7 @@ function ToolbarButton({
     <IconButton
       label={label}
       tooltip={label}
-      className="size-9 min-h-9 rounded-full"
+      className="size-11 min-h-11 rounded-full"
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >
@@ -302,16 +302,16 @@ export function EditorSelectionToolbar({
       role="toolbar"
       aria-label="قالب‌بندی متن انتخاب‌شده"
     >
-      <ToolbarButton label="کپی" onClick={() => void copySelection()}><Copy aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="برش" onClick={() => void cutSelection()}><Scissors aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="جایگذاری" onClick={() => void pasteSelection()}><Clipboard aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="نقل‌قول" onClick={() => applyFormatting('quote')}><MessageSquareQuote aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="سانسور" onClick={() => setPopover('spoiler')}><EyeOff aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="پررنگ" onClick={() => applyFormatting('bold')}><Bold aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="کج" onClick={() => applyFormatting('italic')}><Italic aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="خط‌خورده" onClick={() => applyFormatting('strike')}><Strikethrough aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="پیوند" onClick={() => void openLinkPopover()}><Link2 aria-hidden="true" className="size-5" /></ToolbarButton>
-      <ToolbarButton label="راهنمای واژه" onClick={() => setPopover('tooltip')}><TextCursorInput aria-hidden="true" className="size-5" /></ToolbarButton>
+      <ToolbarButton label="کپی" onClick={() => void copySelection()}><Copy aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="برش" onClick={() => void cutSelection()}><Scissors aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="جایگذاری" onClick={() => void pasteSelection()}><Clipboard aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="نقل‌قول" onClick={() => applyFormatting('quote')}><MessageSquareQuote aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="سانسور" onClick={() => setPopover('spoiler')}><EyeOff aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="پررنگ" onClick={() => applyFormatting('bold')}><Bold aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="کج" onClick={() => applyFormatting('italic')}><Italic aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="خط‌خورده" onClick={() => applyFormatting('strike')}><Strikethrough aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="پیوند" onClick={() => void openLinkPopover()}><Link2 aria-hidden="true" className="size-6" /></ToolbarButton>
+      <ToolbarButton label="راهنمای واژه" onClick={() => setPopover('tooltip')}><TextCursorInput aria-hidden="true" className="size-6" /></ToolbarButton>
 
       {popover && (
         <div
