@@ -1,7 +1,8 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, Italic, MessageSquareQuote, Search, Strikethrough, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
+import { escapePlainTextForMarkdown } from '../../lib/editorDoc'
 import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
 import { honorifics } from '../../lib/honorifics'
 import { MarkdownRenderer } from '../MarkdownRenderer'
@@ -27,6 +28,7 @@ function serializeEditableNode(node: Node): string {
   if (!(node instanceof HTMLElement)) return ''
   const inner = [...node.childNodes].map(serializeEditableNode).join('')
   const tag = node.tagName.toLowerCase()
+  if (tag === 'span' && node.dataset.pastedPlain === 'true') return escapePlainTextForMarkdown(inner)
   if (tag === 'strong' || tag === 'b') return `**${inner}**`
   if (tag === 'em' || tag === 'i') return `*${inner}*`
   if (tag === 's' || tag === 'del' || tag === 'strike') return `~~${inner}~~`
@@ -182,6 +184,41 @@ export function MarkdownEditor({
       const position = textarea?.value.length ?? 0
       setActiveSelection([start + position, start + position])
     })
+  }
+
+  function handleEditablePaste(index: number, event: ClipboardEvent<HTMLDivElement>) {
+    event.preventDefault()
+    const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+    if (!text) return
+    const editor = event.currentTarget
+    const selection = window.getSelection()
+    if (!selection?.rangeCount) return
+    const range = selection.getRangeAt(0)
+    if (!editor.contains(range.commonAncestorContainer)) return
+    range.deleteContents()
+    const fragment = document.createDocumentFragment()
+    const lines = text.split('\n')
+    let lastSpan: HTMLSpanElement | null = null
+    lines.forEach((line, index) => {
+      const span = document.createElement('span')
+      span.dataset.pastedPlain = 'true'
+      span.textContent = line
+      fragment.append(span)
+      lastSpan = span
+      if (index < lines.length - 1) fragment.append(document.createElement('br'))
+    })
+    range.insertNode(fragment)
+    const nextRange = document.createRange()
+    if (lastSpan) {
+      nextRange.selectNodeContents(lastSpan)
+      nextRange.collapse(false)
+    } else {
+      nextRange.selectNodeContents(editor)
+      nextRange.collapse(false)
+    }
+    selection.removeAllRanges()
+    selection.addRange(nextRange)
+    updateBlock(index, serializeEditableHtml(editor))
   }
 
   function handleEditableKeyDown(index: number, event: KeyboardEvent<HTMLDivElement>) {
@@ -544,6 +581,7 @@ export function MarkdownEditor({
                     aria-multiline="true"
                     data-placeholder="برای نوشتن اینجا تایپ کنید."
                     onInput={(event) => updateBlock(index, serializeEditableHtml(event.currentTarget))}
+                    onPaste={(event) => handleEditablePaste(index, event)}
                     onKeyDown={(event) => handleEditableKeyDown(index, event)}
                     onMouseUp={() => capturePreviewSelection(index)}
                     onFocus={() => { setActiveBlock(index); setToolbarTextarea(null) }}
