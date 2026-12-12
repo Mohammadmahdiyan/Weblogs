@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
-import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, MessageSquareQuote, Search, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, Italic, MessageSquareQuote, Search, Strikethrough, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
 import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
@@ -7,7 +7,6 @@ import { honorifics } from '../../lib/honorifics'
 import { MarkdownRenderer } from '../MarkdownRenderer'
 import { ElementDialog, type ArticleOption, type StickerRegistration } from './ElementDialog'
 import { Button, IconButton, Modal } from './ui'
-import { sourceRangeForRenderedText } from '../../lib/editorDoc'
 import { normalizeDoubleClickSelection } from './textSelection'
 import { EditorSelectionToolbar, type SelectionPopover } from './EditorSelectionToolbar'
 import { controlClassName } from './ui.styles'
@@ -124,38 +123,31 @@ export function MarkdownEditor({
   function capturePreviewSelection(index: number) {
     const selection = window.getSelection()
     const selected = selection?.toString() ?? ''
-    if (!selection || !selected.trim()) { setPreviewSelection(null); return }
-    const block = blocks[index]
-    if (!block) return
-    const range = sourceRangeForRenderedText(block.text, selected)
-    if (!range) return
+    if (!selection || !selected.trim() || !editorRef.current?.contains(selection.anchorNode)) {
+      setPreviewSelection(null)
+      return
+    }
     const rect = selection.getRangeAt(0).getBoundingClientRect()
-    setPreviewSelection({ index, start: range[0], end: range[1], left: Math.min(Math.max(rect.left, 8), window.innerWidth - 120), top: Math.max(8, rect.top - 48) })
+    setPreviewSelection({ index, start: 0, end: 0, left: Math.min(Math.max(rect.left, 8), window.innerWidth - 160), top: Math.max(8, rect.top - 52) })
   }
 
-  function formatPreviewSelection(kind: 'bold' | 'quote') {
-    if (!previewSelection) return
-    const block = blocks[previewSelection.index]
-    if (!block) return
-    const { start, end } = previewSelection
-    let updated = block.text
-    if (kind === 'bold') {
-      const selected = updated.slice(start, end)
-      if (start >= 2 && end + 2 <= updated.length && updated.slice(start - 2, start) === '**' && updated.slice(end, end + 2) === '**') {
-        updated = updated.slice(0, start - 2) + selected + updated.slice(end + 2)
-      } else updated = updated.slice(0, start) + `**${selected}**` + updated.slice(end)
+  function formatPreviewSelection(kind: 'bold' | 'italic' | 'strike' | 'quote') {
+    if (!previewSelection || !window.getSelection()?.toString().trim()) return
+    const selection = window.getSelection()
+    if (!selection?.anchorNode || !editorRef.current?.contains(selection.anchorNode)) return
+    if (kind === 'quote') {
+      const anchor = selection.anchorNode instanceof Element ? selection.anchorNode : selection.anchorNode.parentElement
+      const quoted = anchor?.closest('blockquote')
+      document.execCommand('formatBlock', false, quoted ? 'p' : 'blockquote')
     } else {
-      const lineStart = updated.lastIndexOf('\\n', start - 1) + 1
-      const newline = updated.indexOf('\\n', end)
-      const lineEnd = newline < 0 ? updated.length : newline
-      const lines = updated.slice(lineStart, lineEnd).split('\\n')
-      const remove = lines.every((line) => /^> ?/.test(line))
-      const changed = lines.map((line) => remove ? line.replace(/^> ?/, '') : `> ${line}`).join('\\n')
-      updated = updated.slice(0, lineStart) + changed + updated.slice(lineEnd)
+      const command = kind === 'bold' ? 'bold' : kind === 'italic' ? 'italic' : 'strikeThrough'
+      document.execCommand(command)
     }
-    onChange(value.slice(0, block.start) + updated + value.slice(block.end))
+    const editable = selection.anchorNode instanceof Element
+      ? selection.anchorNode.closest<HTMLElement>('[contenteditable="true"]')
+      : selection.anchorNode.parentElement?.closest<HTMLElement>('[contenteditable="true"]')
+    if (editable) updateBlock(previewSelection.index, serializeEditableHtml(editable))
     setPreviewSelection(null)
-    window.getSelection()?.removeAllRanges()
   }
 
   function beginEdit(index: number) {
@@ -445,8 +437,10 @@ export function MarkdownEditor({
 
       {previewSelection && (
         <div className="fixed z-[90] flex gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-card)]" style={{ left: previewSelection.left, top: previewSelection.top }} role="toolbar" aria-label="قالب‌بندی متن انتخاب‌شده">
-          <IconButton label="پررنگ" className="size-10 min-h-10" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('bold')}><Bold aria-hidden="true" className="size-5" /></IconButton>
-          <IconButton label="نقل‌قول" className="size-10 min-h-10" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('quote')}><MessageSquareQuote aria-hidden="true" className="size-5" /></IconButton>
+          <IconButton label="پررنگ" className="size-11 min-h-11" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('bold')}><Bold aria-hidden="true" className="size-6" /></IconButton>
+          <IconButton label="کج" className="size-11 min-h-11" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('italic')}><Italic aria-hidden="true" className="size-6" /></IconButton>
+          <IconButton label="خط‌خورده" className="size-11 min-h-11" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('strike')}><Strikethrough aria-hidden="true" className="size-6" /></IconButton>
+          <IconButton label="نقل‌قول" className="size-11 min-h-11" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('quote')}><MessageSquareQuote aria-hidden="true" className="size-6" /></IconButton>
         </div>
       )}
       <EditorSelectionToolbar
