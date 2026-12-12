@@ -353,6 +353,20 @@ export function MarkdownEditor({
   }
 
   function handleElementClick(element: EditorElement) {
+    const selectedText = window.getSelection()?.toString().trim() ?? ''
+    if (element.group === 'text' && previewSelection && selectedText && element.action.type === 'wrap') {
+      const command = element.id === 'bold' ? 'bold' : element.id === 'italic' ? 'italic' : element.id === 'strike' ? 'strikeThrough' : null
+      const selection = window.getSelection()
+      if (command && selection?.anchorNode && editorRef.current?.contains(selection.anchorNode)) {
+        document.execCommand(command)
+        const editor = selection.anchorNode instanceof Element
+          ? selection.anchorNode.closest<HTMLElement>('[contenteditable="true"]')
+          : selection.anchorNode.parentElement?.closest<HTMLElement>('[contenteditable="true"]')
+        if (editor) updateBlock(previewSelection.index, serializeEditableHtml(editor))
+        setPreviewSelection(null)
+        return
+      }
+    }
     if (element.group === 'heading' && activeBlock !== null) {
       const editable = editableRefs.current.get(activeBlock)
       const block = blocks[activeBlock]
