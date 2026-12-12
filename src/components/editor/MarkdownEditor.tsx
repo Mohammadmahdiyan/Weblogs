@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, MessageSquareQuote, Plus, Search, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
@@ -7,8 +7,8 @@ import { honorifics } from '../../lib/honorifics'
 import { MarkdownRenderer } from '../MarkdownRenderer'
 import { ElementDialog, type ArticleOption, type StickerRegistration } from './ElementDialog'
 import { Button, IconButton, Modal } from './ui'
-import { normalizeDoubleClickSelection } from './textSelection'
 import { sourceRangeForRenderedText } from '../../lib/editorDoc'
+import { normalizeDoubleClickSelection } from './textSelection'
 import { EditorSelectionToolbar, type SelectionPopover } from './EditorSelectionToolbar'
 import { controlClassName } from './ui.styles'
 
@@ -17,6 +17,31 @@ const GROUPS = Object.keys(GROUP_LABELS) as GroupId[]
 const RenderedBlock = memo(function RenderedBlock({ markdown }: { markdown: string }) {
   return <MarkdownRenderer markdown={markdown || '‎'} />
 })
+
+function serializeEditableNode(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+  if (!(node instanceof HTMLElement)) return ''
+  const inner = [...node.childNodes].map(serializeEditableNode).join('')
+  const tag = node.tagName.toLowerCase()
+  if (tag === 'strong' || tag === 'b') return `**${inner}**`
+  if (tag === 'em' || tag === 'i') return `*${inner}*`
+  if (tag === 's' || tag === 'del' || tag === 'strike') return `~~${inner}~~`
+  if (tag === 'u') return `<u>${inner}</u>`
+  if (tag === 'code') return `\`${inner}\``
+  if (tag === 'a') return `[${inner}](${node.getAttribute('href') ?? ''})`
+  if (tag === 'br') return '\n'
+  if (tag === 'img') return `![${node.getAttribute('alt') ?? ''}](${node.getAttribute('src') ?? ''})`
+  if (tag === 'hr') return '\n---\n'
+  if (tag === 'blockquote') return inner.trim().split('\n').map((line) => `> ${line}`).join('\n')
+  if (/^h[1-6]$/.test(tag)) return `${'#'.repeat(Number(tag[1]))} ${inner.trim()}\n\n`
+  if (tag === 'li') return `- ${inner.trim()}\n`
+  if (tag === 'p' || tag === 'div' || tag === 'ul' || tag === 'ol') return `${inner.trim()}\n\n`
+  return inner
+}
+
+function serializeEditableHtml(element: HTMLElement): string {
+  return [...element.childNodes].map(serializeEditableNode).join('').replace(/\n{3,}/g, '\n\n').trim()
+}
 
 function resizeTextarea(textarea: HTMLTextAreaElement | null) {
   if (!textarea) return
@@ -53,7 +78,7 @@ export function MarkdownEditor({
   const [group, setGroup] = useState<GroupId>('text')
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
   const [activeSelection, setActiveSelection] = useState<[number, number]>([0, 0])
-  const [selectionRevision, setSelectionRevision] = useState(0)
+  const selectionRevision = 0
   const [dialog, setDialog] = useState<{ element: EditorElement; start: number; end: number; initialValues?: Record<string, string> } | null>(null)
   const [codeOpen, setCodeOpen] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
@@ -131,11 +156,6 @@ export function MarkdownEditor({
     window.getSelection()?.removeAllRanges()
   }
 
-  function setBlockRef(index: number, textarea: HTMLTextAreaElement | null) {
-    if (textarea) blockRefs.current.set(index, textarea)
-    else blockRefs.current.delete(index)
-  }
-
   function beginEdit(index: number) {
     setActiveBlock(index)
     requestAnimationFrame(() => {
@@ -164,21 +184,6 @@ export function MarkdownEditor({
         const start = nextBlock?.start ?? block.start
         setActiveSelection([start + textarea.selectionStart, start + textarea.selectionEnd])
       }
-    })
-  }
-
-  function moveCaretAcrossBlocks(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction
-    if (targetIndex < 0 || targetIndex >= blocks.length) return
-    setActiveBlock(targetIndex)
-    requestAnimationFrame(() => {
-      const textarea = blockRefs.current.get(targetIndex)
-      setToolbarTextarea(textarea ?? null)
-      textarea?.focus()
-      const position = direction < 0 ? textarea?.value.length ?? 0 : 0
-      textarea?.setSelectionRange(position, position)
-      const target = blocks[targetIndex]
-      if (target && textarea) setActiveSelection([target.start + position, target.start + position])
     })
   }
 
@@ -335,23 +340,6 @@ export function MarkdownEditor({
     commit(replaceRange(value, toolbarBlock.start, toolbarBlock.end, edit.value, [edit.start, edit.end]), toolbarBlock.start, activeBlock)
   }
 
-  function updateSelection(index: number, event: SyntheticEvent<HTMLTextAreaElement>) {
-    const textarea = event.currentTarget
-    const block = blocks[index]
-    if (!block) return
-    setSelectionRevision((revision) => revision + 1)
-    setActiveSelection([block.start + textarea.selectionStart, block.start + textarea.selectionEnd])
-  }
-
-  function onDoubleClick(index: number, event: MouseEvent<HTMLTextAreaElement>) {
-    const textarea = event.currentTarget
-    const block = blocks[index]
-    if (!block) return
-    normalizeDoubleClickSelection(textarea)
-    setSelectionRevision((revision) => revision + 1)
-    setActiveSelection([block.start + textarea.selectionStart, block.start + textarea.selectionEnd])
-  }
-
   async function copyCode() {
     try {
       await navigator.clipboard.writeText(codeFiles?.[selectedCode]?.markdown ?? fullMarkdown)
@@ -361,23 +349,6 @@ export function MarkdownEditor({
     } catch {
       setCodeCopied(false)
       toast.error('کپی نشد؛ متن را از کادر انتخاب و کپی کنید.')
-    }
-  }
-
-  function handleBlockKeyDown(index: number, event: KeyboardEvent<HTMLTextAreaElement>) {
-    const textarea = event.currentTarget
-    if (event.key === 'Escape' || (event.ctrlKey && event.key === 'Enter')) {
-      event.preventDefault()
-      setActiveBlock(null)
-      setToolbarTextarea(null)
-      return
-    }
-    if (event.key === 'ArrowUp' && textarea.selectionStart === 0 && textarea.selectionEnd === 0) {
-      event.preventDefault()
-      moveCaretAcrossBlocks(index, -1)
-    } else if (event.key === 'ArrowDown' && textarea.selectionStart === textarea.value.length && textarea.selectionEnd === textarea.value.length) {
-      event.preventDefault()
-      moveCaretAcrossBlocks(index, 1)
     }
   }
 
@@ -462,48 +433,27 @@ export function MarkdownEditor({
         )}
         <div className="article-lang grid gap-2" dir="rtl">
           {blocks.map((block: MarkdownBlock, index) => {
-            const editing = activeBlock === index
             return (
               <Fragment key={`${block.start}-${index}`}>
                 <div className="group relative">
-                  {editing ? (
-                    <textarea
-                      ref={(element) => setBlockRef(index, element)}
-                      value={block.text}
-                      autoFocus
-                      aria-label={`ویرایش بلوک ${index + 1}`}
-                      onChange={(event) => updateBlock(index, event.target.value)}
-                      onSelect={(event) => updateSelection(index, event)}
-                      onKeyUp={(event) => updateSelection(index, event)}
-                      onDoubleClick={(event) => onDoubleClick(index, event)}
-                      onKeyDown={(event) => handleBlockKeyDown(index, event)}
-                      className={`${controlClassName} min-h-12 resize-none overflow-hidden p-3 font-mono leading-7`}
-                      dir="auto"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label={`ویرایش بلوک ${index + 1}`}
-                      onClick={() => {
-                        if (window.getSelection()?.toString().trim()) return
-                        beginEdit(index)
-                      }}
-                      onMouseUp={() => capturePreviewSelection(index)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          beginEdit(index)
-                        }
-                      }}
-                      onMouseEnter={() => setHoveredBlock(index)}
-                      onMouseLeave={() => setHoveredBlock(null)}
-                      className={`block w-full min-w-0 rounded-[var(--radius-sm)] border border-transparent bg-transparent p-2 text-start transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--info)] motion-reduce:transition-none ${hoveredBlock === index ? 'border-[var(--border-light)] bg-[var(--surface-alt)]/40' : ''}`}
-                    >
-                      {renderedBlocks[index]?.text.trim()
-                        ? <RenderedBlock markdown={renderedBlocks[index].text} />
-                        : <span className="text-sm text-[var(--text-secondary)]">بلوک خالی؛ برای نوشتن کلیک کنید.</span>}
-                    </button>
-                  )}
+                  <div
+                    contentEditable
+                    suppressContentEditableWarning
+                    role="textbox"
+                    aria-label={`متن مقاله، بلوک ${index + 1}`}
+                    aria-multiline="true"
+                    onInput={(event) => updateBlock(index, serializeEditableHtml(event.currentTarget))}
+                    onMouseUp={() => capturePreviewSelection(index)}
+                    onFocus={() => { setActiveBlock(index); setToolbarTextarea(null) }}
+                    onMouseEnter={() => setHoveredBlock(index)}
+                    onMouseLeave={() => setHoveredBlock(null)}
+                    className={`block min-h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-transparent bg-transparent p-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)] ${hoveredBlock === index ? 'border-[var(--border-light)] bg-[var(--surface-alt)]/40' : ''}`}
+                    dir="auto"
+                  >
+                    {renderedBlocks[index]?.text.trim()
+                      ? <RenderedBlock markdown={renderedBlocks[index].text} />
+                      : <span className="text-sm text-[var(--text-secondary)]">برای نوشتن اینجا تایپ کنید.</span>}
+                  </div>
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                     <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-3.5" /></span>
                     <IconButton label="حذف بلوک" onClick={() => deleteBlock(index)}><Trash2 aria-hidden="true" className="size-3.5" /></IconButton>
