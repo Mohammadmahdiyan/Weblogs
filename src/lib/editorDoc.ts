@@ -366,3 +366,39 @@ export function childFolders(slugs: readonly string[], path: readonly string[]):
 /** Would `…/<path>/<folder>` overwrite an article that exists? */
 export const articleExists = (slugs: readonly string[], path: readonly string[], folder: string): boolean =>
   slugs.includes([...path, folder].join('/'))
+
+/** Map text selected in rendered Markdown back to its source span, skipping inline/block syntax. */
+export function sourceRangeForRenderedText(markdown: string, selected: string): [number, number] | null {
+  const sourceIndexes: number[] = []
+  let visible = ''
+  let lineStart = true
+  for (let index = 0; index < markdown.length;) {
+    if (lineStart) {
+      const prefix = /^(?: {0,3}#{1,6} +| {0,3}> ?| {0,3}(?:[-+*]|\d+[.)]) +)/.exec(markdown.slice(index))?.[0]
+      if (prefix) { index += prefix.length; continue }
+    }
+    if (markdown[index] === '\n') { visible += '\n'; sourceIndexes.push(index); index += 1; lineStart = true; continue }
+    lineStart = false
+    const marker = ['**', '__', '~~', '||', '=='].find((token) => markdown.startsWith(token, index))
+    if (marker) { index += marker.length; continue }
+    if (markdown[index] === '<') {
+      const end = markdown.indexOf('>', index + 1)
+      if (end >= 0) { index = end + 1; continue }
+    }
+    if (markdown[index] === '[' && markdown.indexOf('](', index + 1) >= 0) { index += 1; continue }
+    if (markdown.startsWith('](', index)) {
+      const end = markdown.indexOf(')', index + 2)
+      if (end >= 0) { index = end + 1; continue }
+    }
+    const character = markdown[index]
+    visible += character
+    sourceIndexes.push(index)
+    index += 1
+  }
+  const needle = selected.trim()
+  if (!needle) return null
+  const found = visible.indexOf(needle)
+  if (found < 0) return null
+  const last = found + needle.length - 1
+  return [sourceIndexes[found], sourceIndexes[last] + 1]
+}

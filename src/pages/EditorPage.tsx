@@ -171,6 +171,19 @@ export function EditorPage() {
   }, [])
 
   useEffect(() => {
+    if (draft.step !== 3 || draft.collection !== 'books') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 'p') return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      event.preventDefault()
+      addBookPage()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [draft.step, draft.collection])
+
+  useEffect(() => {
     if (renaming?.key) {
       renameInputRef.current?.focus()
       renameInputRef.current?.select()
@@ -593,7 +606,7 @@ export function EditorPage() {
         : undefined,
       draft.extraFrontmatter,
     ),
-    [draft.settings, draft.body, draft.collection, draft.pages.length, draft.extraFrontmatter],
+    [draft.settings, draft.body, draft.collection, draft.pages, draft.extraFrontmatter],
   )
   const previewBody = useMemo(() => {
     let text = draft.body
