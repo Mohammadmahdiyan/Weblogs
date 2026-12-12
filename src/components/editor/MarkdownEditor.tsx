@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react'
-import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Search, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, MessageSquareQuote, Plus, Search, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
 import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
@@ -8,6 +8,7 @@ import { MarkdownRenderer } from '../MarkdownRenderer'
 import { ElementDialog, type ArticleOption, type StickerRegistration } from './ElementDialog'
 import { Button, IconButton, Modal } from './ui'
 import { normalizeDoubleClickSelection } from './textSelection'
+import { sourceRangeForRenderedText } from '../../lib/editorDoc'
 import { EditorSelectionToolbar, type SelectionPopover } from './EditorSelectionToolbar'
 import { controlClassName } from './ui.styles'
 
@@ -63,6 +64,7 @@ export function MarkdownEditor({
   const [honorificOpen, setHonorificOpen] = useState(false)
   const [honorificSearch, setHonorificSearch] = useState('')
   const [toolbarTextarea, setToolbarTextarea] = useState<HTMLTextAreaElement | null>(null)
+  const [previewSelection, setPreviewSelection] = useState<{ index: number; start: number; end: number; left: number; top: number } | null>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const blockRefs = useRef(new Map<number, HTMLTextAreaElement>())
   const pendingRef = useRef<HTMLTextAreaElement>(null)
@@ -71,8 +73,8 @@ export function MarkdownEditor({
   const renderedBlocks = useMemo(() => splitIntoBlocks(previewValue), [previewValue])
   useEffect(() => {
     if (value.length === 0 && blocks.length === 1) {
-      setActiveBlock(0)
       requestAnimationFrame(() => {
+        setActiveBlock(0)
         const textarea = blockRefs.current.get(0)
         textarea?.focus()
         if (textarea) textarea.setSelectionRange(0, 0)
@@ -91,6 +93,43 @@ export function MarkdownEditor({
   }, [honorificSearch])
 
   const getRange = (): [number, number] => activeSelection
+
+  function capturePreviewSelection(index: number) {
+    const selection = window.getSelection()
+    const selected = selection?.toString() ?? ''
+    if (!selection || !selected.trim()) { setPreviewSelection(null); return }
+    const block = blocks[index]
+    if (!block) return
+    const range = sourceRangeForRenderedText(block.text, selected)
+    if (!range) return
+    const rect = selection.getRangeAt(0).getBoundingClientRect()
+    setPreviewSelection({ index, start: range[0], end: range[1], left: Math.min(Math.max(rect.left, 8), window.innerWidth - 120), top: Math.max(8, rect.top - 48) })
+  }
+
+  function formatPreviewSelection(kind: 'bold' | 'quote') {
+    if (!previewSelection) return
+    const block = blocks[previewSelection.index]
+    if (!block) return
+    const { start, end } = previewSelection
+    let updated = block.text
+    if (kind === 'bold') {
+      const selected = updated.slice(start, end)
+      if (start >= 2 && end + 2 <= updated.length && updated.slice(start - 2, start) === '**' && updated.slice(end, end + 2) === '**') {
+        updated = updated.slice(0, start - 2) + selected + updated.slice(end + 2)
+      } else updated = updated.slice(0, start) + `**${selected}**` + updated.slice(end)
+    } else {
+      const lineStart = updated.lastIndexOf('\\n', start - 1) + 1
+      const newline = updated.indexOf('\\n', end)
+      const lineEnd = newline < 0 ? updated.length : newline
+      const lines = updated.slice(lineStart, lineEnd).split('\\n')
+      const remove = lines.every((line) => /^> ?/.test(line))
+      const changed = lines.map((line) => remove ? line.replace(/^> ?/, '') : `> ${line}`).join('\\n')
+      updated = updated.slice(0, lineStart) + changed + updated.slice(lineEnd)
+    }
+    onChange(value.slice(0, block.start) + updated + value.slice(block.end))
+    setPreviewSelection(null)
+    window.getSelection()?.removeAllRanges()
+  }
 
   function setBlockRef(index: number, textarea: HTMLTextAreaElement | null) {
     if (textarea) blockRefs.current.set(index, textarea)
@@ -445,7 +484,11 @@ export function MarkdownEditor({
                     <button
                       type="button"
                       aria-label={`ویرایش بلوک ${index + 1}`}
-                      onClick={() => beginEdit(index)}
+                      onClick={() => {
+                        if (window.getSelection()?.toString().trim()) return
+                        beginEdit(index)
+                      }}
+                      onMouseUp={() => capturePreviewSelection(index)}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') {
                           event.preventDefault()
@@ -491,6 +534,12 @@ export function MarkdownEditor({
         </div>
       </div>
 
+      {previewSelection && (
+        <div className="fixed z-[90] flex gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-card)]" style={{ left: previewSelection.left, top: previewSelection.top }} role="toolbar" aria-label="قالب‌بندی متن انتخاب‌شده">
+          <IconButton label="پررنگ" className="size-10 min-h-10" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('bold')}><Bold aria-hidden="true" className="size-5" /></IconButton>
+          <IconButton label="نقل‌قول" className="size-10 min-h-10" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('quote')}><MessageSquareQuote aria-hidden="true" className="size-5" /></IconButton>
+        </div>
+      )}
       <EditorSelectionToolbar
         textarea={toolbarTextarea}
         selection={toolbarSelection}
