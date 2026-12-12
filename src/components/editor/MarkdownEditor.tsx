@@ -14,8 +14,12 @@ import { controlClassName } from './ui.styles'
 
 const GROUPS = Object.keys(GROUP_LABELS) as GroupId[]
 
-const RenderedBlock = memo(function RenderedBlock({ markdown }: { markdown: string }) {
-  return <MarkdownRenderer markdown={markdown || '‎'} />
+const RenderedBlock = memo(function RenderedBlock({ markdown }: { markdown: string; frozen: boolean }) {
+  return markdown.trim() ? <MarkdownRenderer markdown={markdown} /> : null
+}, (previous, next) => {
+  // contenteditable mutates its DOM directly; never let React reconcile that subtree while it has focus.
+  if (previous.frozen && next.frozen) return true
+  return previous.markdown === next.markdown && previous.frozen === next.frozen
 })
 
 function serializeEditableNode(node: Node): string {
@@ -451,7 +455,7 @@ export function MarkdownEditor({
                     className={`block min-h-10 w-full min-w-0 [overflow-wrap:anywhere] rounded-[var(--radius-sm)] border border-transparent bg-transparent p-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)] ${hoveredBlock === index ? 'border-[var(--border-light)] bg-[var(--surface-alt)]/40' : ''}`}
                     dir="auto"
                   >
-                    {renderedBlocks[index]?.text.trim() ? <RenderedBlock markdown={renderedBlocks[index].text} /> : null}
+                    <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={activeBlock === index} />
                   </div>
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                     <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-3.5" /></span>
