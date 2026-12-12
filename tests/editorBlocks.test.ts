@@ -21,6 +21,10 @@ describe('splitIntoBlocks', () => {
     expect(expectRoundTrip('اول\n\nدوم\n\nسوم')).toEqual(['اول', 'دوم', 'سوم'])
   })
 
+  it('keeps Enter line breaks in one active editable block', () => {
+    expect(expectRoundTrip('# سلام علیکم  \nاین یک متن تستیه')).toEqual(['# سلام علیکم  \nاین یک متن تستیه'])
+  })
+
   it('round-trips empty, whitespace-only, and trailing-newline input', () => {
     expectRoundTrip('')
     expectRoundTrip(' \n\n')
