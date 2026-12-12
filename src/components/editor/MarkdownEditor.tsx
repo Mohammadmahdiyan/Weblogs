@@ -23,7 +23,7 @@ const RenderedBlock = memo(function RenderedBlock({ markdown }: { markdown: stri
 })
 
 function serializeEditableNode(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').replace(/\u200b/g, '')
   if (!(node instanceof HTMLElement)) return ''
   const inner = [...node.childNodes].map(serializeEditableNode).join('')
   const tag = node.tagName.toLowerCase()
@@ -124,13 +124,27 @@ export function MarkdownEditor({
 
   function capturePreviewSelection(index: number) {
     const selection = window.getSelection()
-    const selected = selection?.toString() ?? ''
-    if (!selection || !selected.trim() || !editorRef.current?.contains(selection.anchorNode)) {
+    if (!selection?.anchorNode || !editorRef.current?.contains(selection.anchorNode)) {
       setPreviewSelection(null)
       return
     }
     const block = blocks[index]
     if (!block) return
+    const selected = selection.toString()
+    if (!selected.trim()) {
+      const editor = editableRefs.current.get(index)
+      if (editor) {
+        const prefixRange = document.createRange()
+        prefixRange.selectNodeContents(editor)
+        prefixRange.setEnd(selection.anchorNode, selection.anchorOffset)
+        const prefix = prefixRange.toString()
+        const mappedPrefix = prefix ? sourceRangeForRenderedText(block.text, prefix) : null
+        const caret = mappedPrefix?.[1] ?? 0
+        setActiveSelection([block.start + caret, block.start + caret])
+      }
+      setPreviewSelection(null)
+      return
+    }
     const mapped = sourceRangeForRenderedText(block.text, selected)
     if (mapped) setActiveSelection([block.start + mapped[0], block.start + mapped[1]])
     const rect = selection.getRangeAt(0).getBoundingClientRect()
@@ -303,6 +317,7 @@ export function MarkdownEditor({
   }
 
   function commit(edit: Edit, start: number, index: number) {
+    if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) document.activeElement.blur()
     onChange(edit.value)
     const nextBlocks = splitIntoBlocks(edit.value)
     const newStart = nextBlocks[index]?.start ?? start
@@ -340,9 +355,35 @@ export function MarkdownEditor({
   function handleElementClick(element: EditorElement) {
     if (element.group === 'heading' && activeBlock !== null) {
       const editable = editableRefs.current.get(activeBlock)
-      if (editable && document.activeElement === editable) {
-        document.execCommand('formatBlock', false, element.id)
-        updateBlock(activeBlock, serializeEditableHtml(editable))
+      const block = blocks[activeBlock]
+      if (editable && block) {
+        editable.focus()
+        const before = editable.innerHTML
+        document.execCommand('formatBlock', false, `<${element.id}>`)
+        if (editable.innerHTML !== before) {
+          updateBlock(activeBlock, serializeEditableHtml(editable))
+          return
+        }
+        if (element.action.type === 'dialog') return
+        const localStart = Math.max(0, activeSelection[0] - block.start)
+        const localEnd = Math.max(localStart, activeSelection[1] - block.start)
+        const headingEdit = applyAction(element.action, block.text, localStart, localEnd)
+        const headingText = block.text.trim() ? headingEdit.value : `${element.action.type === 'prefix' ? element.action.prefix(0) : '## '}\u200b`
+        const nextValue = value.slice(0, block.start) + headingText + value.slice(block.end)
+        editable.blur()
+        onChange(nextValue)
+        setActiveBlock(null)
+        requestAnimationFrame(() => {
+          const nextEditor = editableRefs.current.get(activeBlock)
+          if (!nextEditor) return
+          nextEditor.focus()
+          const range = document.createRange()
+          range.selectNodeContents(nextEditor)
+          range.collapse(false)
+          const currentSelection = window.getSelection()
+          currentSelection?.removeAllRanges()
+          currentSelection?.addRange(range)
+        })
         return
       }
     }
