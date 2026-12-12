@@ -338,6 +338,14 @@ export function MarkdownEditor({
   }
 
   function handleElementClick(element: EditorElement) {
+    if (element.group === 'heading' && activeBlock !== null) {
+      const editable = editableRefs.current.get(activeBlock)
+      if (editable && document.activeElement === editable) {
+        document.execCommand('formatBlock', false, element.id)
+        updateBlock(activeBlock, serializeEditableHtml(editable))
+        return
+      }
+    }
     if (element.id === 'spoiler') {
       if (activeBlock === null && blocks.length) beginEdit(0)
       setRequestedPopover('spoiler')
@@ -405,7 +413,7 @@ export function MarkdownEditor({
       <div className="sticky top-2 z-20 grid min-w-0 max-w-full gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)]/95 p-2 shadow-[var(--shadow-card)] backdrop-blur">
         <div role="tablist" aria-label="گروه دکمه‌ها" className="flex min-w-0 flex-wrap gap-1">
           {GROUPS.map((id) => (
-            <Button key={id} type="button" variant={group === id ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={group === id} onClick={() => setGroup(id)} className="min-h-10">
+            <Button key={id} type="button" variant={group === id ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={group === id} onMouseDown={(event) => event.preventDefault()} onClick={() => setGroup(id)} className="min-h-10">
               {GROUP_LABELS[id]}
             </Button>
           ))}
@@ -413,7 +421,7 @@ export function MarkdownEditor({
         </div>
         <div className="flex min-w-0 flex-wrap gap-1.5 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:[overflow-wrap:anywhere]" role="toolbar" aria-label={GROUP_LABELS[group]}>
           {visible.map((element) => (
-            <Button key={element.id} type="button" size="sm" onClick={() => handleElementClick(element)} title={element.hint}>
+            <Button key={element.id} type="button" size="sm" onMouseDown={(event) => event.preventDefault()} onClick={() => handleElementClick(element)} title={element.hint}>
               {element.label}
             </Button>
           ))}
