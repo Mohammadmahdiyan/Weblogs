@@ -402,3 +402,8 @@ export function sourceRangeForRenderedText(markdown: string, selected: string): 
   const last = found + needle.length - 1
   return [sourceIndexes[found], sourceIndexes[last] + 1]
 }
+
+/** Escape pasted plain text so Markdown-looking input stays literal when rendered. */
+export function escapePlainTextForMarkdown(text: string): string {
+  return text.replace(/[\\`*_{}\x5B\x5D()#+.!|>~-]/g, '\\$&')
+}

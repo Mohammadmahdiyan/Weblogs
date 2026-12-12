@@ -8,6 +8,7 @@ import {
   childFolders,
   emptySettings,
   exportEntries,
+  escapePlainTextForMarkdown,
   isValidSegment,
   normalizeSegment,
   nextPageNumber,
@@ -20,6 +21,14 @@ import {
   safeFileName,
   zipFileName,
 } from '../src/lib/editorDoc.ts'
+
+describe('plain text paste', () => {
+  it('keeps Markdown syntax as literal text after paste', () => {
+    const pasted = '**bold** # heading [link](url)'
+    const escaped = escapePlainTextForMarkdown(pasted)
+    expect(escaped).toBe('\\*\\*bold\\*\\* \\# heading \\[link\\]\\(url\\)')
+  })
+})
 
 describe('folder names', () => {
   it('accepts a-z 0-9 - _ only', () => {
