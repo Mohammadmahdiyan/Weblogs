@@ -1,5 +1,5 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
-import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, MessageSquareQuote, Plus, Search, Trash2, X } from 'lucide-react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, MessageSquareQuote, Search, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
 import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
@@ -88,7 +88,6 @@ export function MarkdownEditor({
   const [codeCopied, setCodeCopied] = useState(false)
   const [selectedCode, setSelectedCode] = useState(0)
   const [hoveredBlock, setHoveredBlock] = useState<number | null>(null)
-  const [pendingBlock, setPendingBlock] = useState<number | null>(null)
   const [requestedPopover, setRequestedPopover] = useState<SelectionPopover>(null)
   const [honorificOpen, setHonorificOpen] = useState(false)
   const [honorificSearch, setHonorificSearch] = useState('')
@@ -96,7 +95,6 @@ export function MarkdownEditor({
   const [previewSelection, setPreviewSelection] = useState<{ index: number; start: number; end: number; left: number; top: number } | null>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const blockRefs = useRef(new Map<number, HTMLTextAreaElement>())
-  const pendingRef = useRef<HTMLTextAreaElement>(null)
 
   const blocks = useMemo(() => splitIntoBlocks(value), [value])
   const renderedBlocks = useMemo(() => splitIntoBlocks(previewValue), [previewValue])
@@ -191,14 +189,6 @@ export function MarkdownEditor({
     })
   }
 
-  function addBlockAfter(index: number) {
-    setActiveBlock(null)
-    setPendingBlock(index)
-    requestAnimationFrame(() => {
-      pendingRef.current?.focus()
-    })
-  }
-
   function insertTextAfter(index: number, text: string) {
     const block = value ? blocks[index] : undefined
     const insertion = block?.end ?? value.length
@@ -209,7 +199,6 @@ export function MarkdownEditor({
     const separatorAfter = after && !/^[\r\n]/.test(after) ? paragraphSeparator : ''
     const nextValue = `${before}${separatorBefore}${text}${separatorAfter}${after}`
     onChange(nextValue)
-    setPendingBlock(null)
     const nextIndex = block ? index + 1 : 0
     setActiveBlock(nextIndex)
     requestAnimationFrame(() => {
@@ -224,15 +213,6 @@ export function MarkdownEditor({
         setActiveSelection([start + position, start + position])
       }
     })
-  }
-
-  function commitPendingBlock(text: string) {
-    if (pendingBlock === null) return
-    if (!text) {
-      setPendingBlock(null)
-      return
-    }
-    insertTextAfter(pendingBlock, text)
   }
 
   function deleteBlock(index: number) {
@@ -356,20 +336,12 @@ export function MarkdownEditor({
     }
   }
 
-  function handlePendingKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Escape' || (event.ctrlKey && event.key === 'Enter')) {
-      event.preventDefault()
-      setPendingBlock(null)
-    }
-  }
-
   function handleEditorBlur(event: FocusEvent<HTMLDivElement>) {
     const relatedTarget = event.relatedTarget
     if (relatedTarget instanceof HTMLElement && relatedTarget.closest('[data-editor-selection-toolbar]')) return
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setActiveBlock(null)
-      setPendingBlock(null)
-      setToolbarTextarea(null)
+        setToolbarTextarea(null)
     }
   }
 
@@ -432,7 +404,7 @@ export function MarkdownEditor({
       <div className="blog-scope min-w-0 max-w-full overflow-x-hidden rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:p-6">
         {value.length === 0 && (
           <p className="m-0 mb-3 rounded-[var(--radius-md)] bg-[var(--surface-alt)] p-4 text-sm text-[var(--text-secondary)]">
-            متن مقاله را بنویسید؛ برای شروع روی این بلوک خالی کلیک کنید یا «افزودن متن» را بزنید.
+            متن مقاله را همین‌جا بنویسید؛ با Enter یک پاراگراف تازه بسازید.
           </p>
         )}
         <div className="article-lang grid gap-2" dir="rtl">
@@ -464,23 +436,7 @@ export function MarkdownEditor({
                     <IconButton label="انتقال بلوک به پایین" disabled={index === blocks.length - 1} onClick={() => reorderBlock(index, 1)}><ArrowDown aria-hidden="true" className="size-3.5" /></IconButton>
                   </div>
                 </div>
-                {pendingBlock === index ? (
-                  <textarea
-                    ref={pendingRef}
-                    aria-label="متن جدید"
-                    placeholder="متن جدید را بنویسید…"
-                    onChange={(event) => commitPendingBlock(event.target.value)}
-                    onKeyDown={handlePendingKeyDown}
-                    className={`${controlClassName} min-h-12 resize-none overflow-hidden p-3 font-mono leading-7`}
-                    dir="auto"
-                  />
-                ) : (
-                  <div className="flex justify-center py-1">
-                    <Button type="button" variant="ghost" size="sm" icon={<Plus aria-hidden="true" className="size-4" />} onClick={() => addBlockAfter(index)}>
-                      افزودن متن
-                    </Button>
-                  </div>
-                )}
+
               </Fragment>
             )
           })}
