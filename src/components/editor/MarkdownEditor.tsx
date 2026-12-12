@@ -8,6 +8,7 @@ import { MarkdownRenderer } from '../MarkdownRenderer'
 import { ElementDialog, type ArticleOption, type StickerRegistration } from './ElementDialog'
 import { Button, IconButton, Modal } from './ui'
 import { normalizeDoubleClickSelection } from './textSelection'
+import { sourceRangeForRenderedText } from '../../lib/editorDoc'
 import { EditorSelectionToolbar, type SelectionPopover } from './EditorSelectionToolbar'
 import { controlClassName } from './ui.styles'
 
@@ -94,6 +95,7 @@ export function MarkdownEditor({
   const [previewSelection, setPreviewSelection] = useState<{ index: number; start: number; end: number; left: number; top: number } | null>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const blockRefs = useRef(new Map<number, HTMLTextAreaElement>())
+  const editableRefs = useRef(new Map<number, HTMLDivElement>())
 
   const blocks = useMemo(() => splitIntoBlocks(value), [value])
   const renderedBlocks = useMemo(() => splitIntoBlocks(previewValue), [previewValue])
@@ -127,8 +129,12 @@ export function MarkdownEditor({
       setPreviewSelection(null)
       return
     }
+    const block = blocks[index]
+    if (!block) return
+    const mapped = sourceRangeForRenderedText(block.text, selected)
+    if (mapped) setActiveSelection([block.start + mapped[0], block.start + mapped[1]])
     const rect = selection.getRangeAt(0).getBoundingClientRect()
-    setPreviewSelection({ index, start: 0, end: 0, left: Math.min(Math.max(rect.left, 8), window.innerWidth - 160), top: Math.max(8, rect.top - 52) })
+    setPreviewSelection({ index, start: mapped?.[0] ?? 0, end: mapped?.[1] ?? 0, left: Math.min(Math.max(rect.left, 8), window.innerWidth - 160), top: Math.max(8, rect.top - 52) })
   }
 
   function formatPreviewSelection(kind: 'bold' | 'italic' | 'strike' | 'quote') {
@@ -168,27 +174,71 @@ export function MarkdownEditor({
     if (event.key !== 'Enter') return
     event.preventDefault()
     const editor = event.currentTarget
-    const inserted = document.execCommand('insertLineBreak')
+    const block = blocks[index]
+    if (!block) return
+    const paragraph = !event.shiftKey
+    const inserted = document.execCommand(paragraph ? 'insertParagraph' : 'insertLineBreak')
     if (!inserted) {
       const selection = window.getSelection()
       if (selection?.rangeCount) {
         const range = selection.getRangeAt(0)
         range.deleteContents()
-        const lineBreak = document.createElement('br')
-        range.insertNode(lineBreak)
-        range.setStartAfter(lineBreak)
+        if (paragraph) {
+          const paragraphNode = document.createElement('div')
+          const lineBreak = document.createElement('br')
+          paragraphNode.append(lineBreak)
+          range.insertNode(paragraphNode)
+          range.setStart(paragraphNode, 0)
+        } else {
+          const lineBreak = document.createElement('br')
+          range.insertNode(lineBreak)
+          range.setStartAfter(lineBreak)
+        }
         range.collapse(true)
         selection.removeAllRanges()
         selection.addRange(range)
       }
     }
-    updateBlock(index, serializeEditableHtml(editor))
+    const updatedBlock = serializeEditableHtml(editor)
+    const nextValue = value.slice(0, block.start) + updatedBlock + value.slice(block.end)
+    onChange(nextValue)
+    if (paragraph) {
+      const nextBlocks = splitIntoBlocks(nextValue)
+      if (nextBlocks.length > index + 1) {
+        requestAnimationFrame(() => {
+          const nextEditor = editableRefs.current.get(index + 1)
+          if (!nextEditor) return
+          nextEditor.focus()
+          const range = document.createRange()
+          range.selectNodeContents(nextEditor)
+          range.collapse(true)
+          const selection = window.getSelection()
+          selection?.removeAllRanges()
+          selection?.addRange(range)
+        })
+      }
+    }
   }
 
   function updateBlock(index: number, text: string) {
     const block = blocks[index]
     if (!block) return
-    onChange(value.slice(0, block.start) + text + value.slice(block.end))
+    const nextValue = value.slice(0, block.start) + text + value.slice(block.end)
+    const nextBlocks = splitIntoBlocks(nextValue)
+    onChange(nextValue)
+    if (nextBlocks.length > blocks.length && nextBlocks[index + 1]) {
+      requestAnimationFrame(() => {
+        const nextEditor = editableRefs.current.get(index + 1)
+        if (!nextEditor) return
+        nextEditor.focus()
+        const range = document.createRange()
+        range.selectNodeContents(nextEditor)
+        range.collapse(false)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+      })
+    }
     const selectionStart = blockRefs.current.get(index)?.selectionStart ?? text.length
     requestAnimationFrame(() => {
       const textarea = blockRefs.current.get(index)
@@ -254,19 +304,11 @@ export function MarkdownEditor({
 
   function commit(edit: Edit, start: number, index: number) {
     onChange(edit.value)
-    setActiveBlock(index)
     const nextBlocks = splitIntoBlocks(edit.value)
     const newStart = nextBlocks[index]?.start ?? start
-    requestAnimationFrame(() => {
-      const textarea = blockRefs.current.get(index)
-      setToolbarTextarea(textarea ?? null)
-      textarea?.focus()
-      if (textarea) {
-        resizeTextarea(textarea)
-        textarea.setSelectionRange(edit.start, edit.end)
-        setActiveSelection([newStart + edit.start, newStart + edit.end])
-      }
-    })
+    setActiveSelection([newStart + edit.start, newStart + edit.end])
+    setActiveBlock(null)
+    setToolbarTextarea(null)
   }
 
   function run(element: EditorElement) {
@@ -426,6 +468,10 @@ export function MarkdownEditor({
               <Fragment key={`${block.start}-${index}`}>
                 <div className="group relative">
                   <div
+                    ref={(element) => {
+                      if (element) editableRefs.current.set(index, element)
+                      else editableRefs.current.delete(index)
+                    }}
                     contentEditable
                     suppressContentEditableWarning
                     role="textbox"
