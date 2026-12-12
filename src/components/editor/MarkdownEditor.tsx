@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, Italic, MessageSquareQuote, Search, Strikethrough, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
@@ -32,7 +32,7 @@ function serializeEditableNode(node: Node): string {
   if (tag === 'u') return `<u>${inner}</u>`
   if (tag === 'code') return `\`${inner}\``
   if (tag === 'a') return `[${inner}](${node.getAttribute('href') ?? ''})`
-  if (tag === 'br') return '\n'
+  if (tag === 'br') return '  \n'
   if (tag === 'img') return `![${node.getAttribute('alt') ?? ''}](${node.getAttribute('src') ?? ''})`
   if (tag === 'hr') return '\n---\n'
   if (tag === 'blockquote') return inner.trim().split('\n').map((line) => `> ${line}`).join('\n')
@@ -162,6 +162,27 @@ export function MarkdownEditor({
       const position = textarea?.value.length ?? 0
       setActiveSelection([start + position, start + position])
     })
+  }
+
+  function handleEditableKeyDown(index: number, event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    const editor = event.currentTarget
+    const inserted = document.execCommand('insertLineBreak')
+    if (!inserted) {
+      const selection = window.getSelection()
+      if (selection?.rangeCount) {
+        const range = selection.getRangeAt(0)
+        range.deleteContents()
+        const lineBreak = document.createElement('br')
+        range.insertNode(lineBreak)
+        range.setStartAfter(lineBreak)
+        range.collapse(true)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+    }
+    updateBlock(index, serializeEditableHtml(editor))
   }
 
   function updateBlock(index: number, text: string) {
@@ -412,6 +433,7 @@ export function MarkdownEditor({
                     aria-multiline="true"
                     data-placeholder="برای نوشتن اینجا تایپ کنید."
                     onInput={(event) => updateBlock(index, serializeEditableHtml(event.currentTarget))}
+                    onKeyDown={(event) => handleEditableKeyDown(index, event)}
                     onMouseUp={() => capturePreviewSelection(index)}
                     onFocus={() => { setActiveBlock(index); setToolbarTextarea(null) }}
                     onMouseEnter={() => setHoveredBlock(index)}
