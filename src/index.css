@@ -37,6 +37,12 @@
   animation: editor-step-enter 140ms ease-out both;
 }
 
+[contenteditable="true"][data-placeholder]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
 /* Route-level loading screen (theme aware, CSS only) */
 @keyframes loader-spin {
   to {

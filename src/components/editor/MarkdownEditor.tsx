@@ -442,6 +442,7 @@ export function MarkdownEditor({
                     role="textbox"
                     aria-label={`متن مقاله، بلوک ${index + 1}`}
                     aria-multiline="true"
+                    data-placeholder="برای نوشتن اینجا تایپ کنید."
                     onInput={(event) => updateBlock(index, serializeEditableHtml(event.currentTarget))}
                     onMouseUp={() => capturePreviewSelection(index)}
                     onFocus={() => { setActiveBlock(index); setToolbarTextarea(null) }}
@@ -450,9 +451,7 @@ export function MarkdownEditor({
                     className={`block min-h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-transparent bg-transparent p-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)] ${hoveredBlock === index ? 'border-[var(--border-light)] bg-[var(--surface-alt)]/40' : ''}`}
                     dir="auto"
                   >
-                    {renderedBlocks[index]?.text.trim()
-                      ? <RenderedBlock markdown={renderedBlocks[index].text} />
-                      : <span className="text-sm text-[var(--text-secondary)]">برای نوشتن اینجا تایپ کنید.</span>}
+                    {renderedBlocks[index]?.text.trim() ? <RenderedBlock markdown={renderedBlocks[index].text} /> : null}
                   </div>
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                     <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-3.5" /></span>
