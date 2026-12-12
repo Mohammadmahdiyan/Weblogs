@@ -1451,8 +1451,8 @@ export function EditorPage() {
 
       {/* ───────── 3. writing */}
       {draft.step === 3 && (
-        <div key={draft.step} ref={stepCardRef} className="editor-step-enter">
-          <Card className="grid gap-5">
+        <div key={draft.step} ref={stepCardRef} className="editor-step-enter min-w-0 max-w-full">
+          <Card className="grid min-w-0 gap-5">
             <EditorStepHeading step={3} />
             <p className="m-0 text-sm leading-6 text-[var(--text-secondary)]">
               برای ویرایش، روی هر بخش از پیش‌نمایش کلیک کنید؛ دکمه‌های بالای صفحه ابزارهای نوشتن را در دسترس می‌گذارند.

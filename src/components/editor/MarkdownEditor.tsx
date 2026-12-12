@@ -370,9 +370,9 @@ export function MarkdownEditor({
   }
 
   return (
-    <div ref={editorRef} className="grid gap-3" onBlur={handleEditorBlur}>
-      <div className="sticky top-2 z-20 grid gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)]/95 p-2 shadow-[var(--shadow-card)] backdrop-blur">
-        <div role="tablist" aria-label="گروه دکمه‌ها" className="flex flex-wrap gap-1">
+    <div ref={editorRef} className="grid min-w-0 max-w-full gap-3" onBlur={handleEditorBlur}>
+      <div className="sticky top-2 z-20 grid min-w-0 max-w-full gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)]/95 p-2 shadow-[var(--shadow-card)] backdrop-blur">
+        <div role="tablist" aria-label="گروه دکمه‌ها" className="flex min-w-0 flex-wrap gap-1">
           {GROUPS.map((id) => (
             <Button key={id} type="button" variant={group === id ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={group === id} onClick={() => setGroup(id)} className="min-h-10">
               {GROUP_LABELS[id]}
@@ -380,7 +380,7 @@ export function MarkdownEditor({
           ))}
           <Button type="button" variant="secondary" size="sm" onClick={() => setCodeOpen(true)} className="ms-auto">نمایش کد</Button>
         </div>
-        <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label={GROUP_LABELS[group]}>
+        <div className="flex min-w-0 flex-wrap gap-1.5 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:[overflow-wrap:anywhere]" role="toolbar" aria-label={GROUP_LABELS[group]}>
           {visible.map((element) => (
             <Button key={element.id} type="button" size="sm" onClick={() => handleElementClick(element)} title={element.hint}>
               {element.label}
@@ -425,7 +425,7 @@ export function MarkdownEditor({
         )}
       </div>
 
-      <div className="blog-scope rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:p-6">
+      <div className="blog-scope min-w-0 max-w-full overflow-x-hidden rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:p-6">
         {value.length === 0 && (
           <p className="m-0 mb-3 rounded-[var(--radius-md)] bg-[var(--surface-alt)] p-4 text-sm text-[var(--text-secondary)]">
             متن مقاله را بنویسید؛ برای شروع روی این بلوک خالی کلیک کنید یا «افزودن متن» را بزنید.
@@ -448,7 +448,7 @@ export function MarkdownEditor({
                     onFocus={() => { setActiveBlock(index); setToolbarTextarea(null) }}
                     onMouseEnter={() => setHoveredBlock(index)}
                     onMouseLeave={() => setHoveredBlock(null)}
-                    className={`block min-h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-transparent bg-transparent p-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)] ${hoveredBlock === index ? 'border-[var(--border-light)] bg-[var(--surface-alt)]/40' : ''}`}
+                    className={`block min-h-10 w-full min-w-0 [overflow-wrap:anywhere] rounded-[var(--radius-sm)] border border-transparent bg-transparent p-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)] ${hoveredBlock === index ? 'border-[var(--border-light)] bg-[var(--surface-alt)]/40' : ''}`}
                     dir="auto"
                   >
                     {renderedBlocks[index]?.text.trim() ? <RenderedBlock markdown={renderedBlocks[index].text} /> : null}
