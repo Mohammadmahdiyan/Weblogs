@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, Italic, MessageSquareQuote, Search, Strikethrough, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
@@ -103,6 +104,8 @@ export function MarkdownEditor({
   const [requestedPopover, setRequestedPopover] = useState<SelectionPopover>(null)
   const [honorificOpen, setHonorificOpen] = useState(false)
   const [honorificSearch, setHonorificSearch] = useState('')
+  const [honorificPosition, setHonorificPosition] = useState<{ left: number; top: number } | null>(null)
+  const honorificContext = useRef<{ blockIndex: number | null; selection: [number, number] }>({ blockIndex: null, selection: [0, 0] })
   const [toolbarTextarea, setToolbarTextarea] = useState<HTMLTextAreaElement | null>(null)
   const [previewSelection, setPreviewSelection] = useState<{ index: number; start: number; end: number; left: number; top: number } | null>(null)
   const editorRef = useRef<HTMLDivElement>(null)
@@ -111,6 +114,24 @@ export function MarkdownEditor({
 
   const blocks = useMemo(() => splitIntoBlocks(value), [value])
   const renderedBlocks = useMemo(() => splitIntoBlocks(previewValue), [previewValue])
+  useEffect(() => {
+    if (!honorificOpen) return
+    const closeOnOutside = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('[data-honorific-picker], [data-editor-element-id="honorific"]')) return
+      setHonorificOpen(false)
+    }
+    const closeOnViewportChange = () => setHonorificOpen(false)
+    document.addEventListener('pointerdown', closeOnOutside, true)
+    window.addEventListener('resize', closeOnViewportChange)
+    window.addEventListener('scroll', closeOnViewportChange, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside, true)
+      window.removeEventListener('resize', closeOnViewportChange)
+      window.removeEventListener('scroll', closeOnViewportChange, true)
+    }
+  }, [honorificOpen])
   useEffect(() => {
     if (value.length === 0 && blocks.length === 1) {
       requestAnimationFrame(() => {
@@ -400,6 +421,24 @@ export function MarkdownEditor({
     insertTextAfter(active ?? blocks.length - 1, edit.value.replace(/^\r?\n+|\r?\n+$/g, ''))
   }
 
+  function toggleHonorificPicker() {
+    if (honorificOpen) {
+      setHonorificOpen(false)
+      return
+    }
+    const anchor = editorRef.current?.querySelector<HTMLElement>('[data-editor-element-id="honorific"]')
+    if (!anchor) return
+    const rect = anchor.getBoundingClientRect()
+    const width = Math.min(384, window.innerWidth - 24)
+    const menuHeight = Math.min(window.innerHeight * 0.7, 448)
+    const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))
+    const top = rect.bottom + menuHeight + 12 <= window.innerHeight ? rect.bottom + 8 : Math.max(12, rect.top - menuHeight - 8)
+    honorificContext.current = { blockIndex: activeBlock, selection: activeSelection }
+    setHonorificPosition({ left, top })
+    setHonorificSearch('')
+    setHonorificOpen(true)
+  }
+
   function handleElementClick(element: EditorElement) {
     const selectedText = window.getSelection()?.toString().trim() ?? ''
     if (element.group === 'text' && selectedText && element.action.type === 'wrap') {
@@ -457,8 +496,7 @@ export function MarkdownEditor({
       return
     }
     if (element.id === 'honorific') {
-      setHonorificOpen((open) => !open)
-      setHonorificSearch('')
+      toggleHonorificPicker()
       setRequestedPopover(null)
       return
     }
@@ -467,14 +505,14 @@ export function MarkdownEditor({
 
   function insertHonorific(key: string) {
     const text = `(${key})`
-    if (activeBlock !== null) {
-      const block = blocks[activeBlock]
-      if (block) {
-        const start = Math.max(0, activeSelection[0] - block.start)
-        const end = Math.max(start, activeSelection[1] - block.start)
-        const edit = replaceRange(block.text, start, end, text)
-        commit(replaceRange(value, block.start, block.end, edit.value, [edit.start, edit.start]), block.start, activeBlock)
-      }
+    const { blockIndex, selection } = honorificContext.current
+    const index = blockIndex
+    const block = index === null ? undefined : blocks[index]
+    if (block && index !== null) {
+      const start = Math.max(0, selection[0] - block.start)
+      const end = Math.max(start, selection[1] - block.start)
+      const edit = replaceRange(block.text, start, end, text)
+      commit(replaceRange(value, block.start, block.end, edit.value, [edit.start, edit.start]), block.start, index)
     } else {
       insertTextAfter(blocks.length - 1, text)
     }
@@ -525,60 +563,11 @@ export function MarkdownEditor({
         </div>
         <div className="flex min-w-0 flex-wrap gap-1.5 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:[overflow-wrap:anywhere]" role="toolbar" aria-label={GROUP_LABELS[group]}>
           {visible.map((element) => (
-            <Button key={element.id} type="button" size="sm" onMouseDown={(event) => event.preventDefault()} onClick={() => handleElementClick(element)} title={element.hint}>
+            <Button key={element.id} data-editor-element-id={element.id} type="button" size="sm" onMouseDown={(event) => event.preventDefault()} onClick={() => handleElementClick(element)} title={element.hint}>
               {element.label}
             </Button>
           ))}
         </div>
-        {honorificOpen && (
-          <div role="dialog" aria-label="دعا و لقب" className="absolute end-2 top-full z-[70] mt-2 grid max-h-[min(70vh,28rem)] w-[min(24rem,calc(100vw-2rem))] grid-rows-[auto_auto_minmax(0,1fr)] gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-3 text-[var(--text)] shadow-[var(--shadow-card)]">
-            <div className="flex items-center justify-between gap-2">
-              <strong className="text-sm">دعا و لقب</strong>
-              <IconButton label="بستن فهرست دعا و لقب" className="size-8 min-h-8" onClick={() => setHonorificOpen(false)}><X aria-hidden="true" className="size-4" /></IconButton>
-            </div>
-            <label className="relative block">
-              <span className="sr-only">جست‌وجو در دعا و لقب</span>
-              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-secondary)]" />
-              <input
-                autoFocus
-                type="search"
-                value={honorificSearch}
-                onChange={(event) => setHonorificSearch(event.target.value)}
-                placeholder="جست‌وجو…"
-                className="min-h-10 w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] ps-9 pe-3 text-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
-              />
-            </label>
-            <div className="grid content-start gap-1 overflow-y-auto" role="listbox" aria-label="همهٔ دعاها و لقب‌ها">
-              {honorificOptions.length ? honorificOptions.map((item) => (
-                <button
-                  key={`${item.file}-${item.label}`}
-                  type="button"
-                  role="option"
-                  aria-label={`${item.key} — ${item.label}`}
-                  onClick={() => insertHonorific(item.key)}
-                  className="flex min-h-11 items-center gap-3 rounded-[var(--radius-sm)] px-2 text-start text-sm hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="size-8 shrink-0 bg-current"
-                    style={{
-                      maskImage: `url("${import.meta.env.BASE_URL}honorifics/${item.file}")`,
-                      WebkitMaskImage: `url("${import.meta.env.BASE_URL}honorifics/${item.file}")`,
-                      maskRepeat: 'no-repeat',
-                      WebkitMaskRepeat: 'no-repeat',
-                      maskPosition: 'center',
-                      WebkitMaskPosition: 'center',
-                      maskSize: 'contain',
-                      WebkitMaskSize: 'contain',
-                    }}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  <span dir="auto" className="shrink-0 rounded bg-[var(--surface-alt)] px-2 py-1 font-mono text-xs">({item.key})</span>
-                </button>
-              )) : <p className="m-0 p-3 text-sm text-[var(--text-secondary)]">موردی پیدا نشد.</p>}
-            </div>
-          </div>
-        )}
       </div>
 
       <div className="blog-scope min-w-0 max-w-full overflow-x-hidden rounded-[var(--radius-card)] border border-[var(--border-light)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:p-6">
@@ -629,6 +618,63 @@ export function MarkdownEditor({
         </div>
       </div>
 
+      {honorificOpen && honorificPosition && createPortal(
+        <div
+          role="dialog"
+          aria-label="دعا و لقب"
+          data-honorific-picker
+          style={{ position: 'fixed', left: honorificPosition.left, top: honorificPosition.top, zIndex: 1000 }}
+          className="grid max-h-[min(70vh,28rem)] w-[min(24rem,calc(100vw-1.5rem))] grid-rows-[auto_auto_minmax(0,1fr)] gap-2 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-3 text-[var(--text)] shadow-[var(--shadow-card)]"
+          onKeyDown={(event) => { if (event.key === 'Escape') setHonorificOpen(false) }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-sm">دعا و لقب</strong>
+            <IconButton label="بستن فهرست دعا و لقب" className="size-8 min-h-8" onClick={() => setHonorificOpen(false)}><X aria-hidden="true" className="size-4" /></IconButton>
+          </div>
+          <label className="relative block">
+            <span className="sr-only">جست‌وجو در دعا و لقب</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-secondary)]" />
+            <input
+              autoFocus
+              type="search"
+              value={honorificSearch}
+              onChange={(event) => setHonorificSearch(event.target.value)}
+              placeholder="جست‌وجو…"
+              className="min-h-10 w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] ps-9 pe-3 text-sm text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
+            />
+          </label>
+          <div className="grid content-start gap-1 overflow-y-auto" role="listbox" aria-label="همهٔ دعاها و لقب‌ها">
+            {honorificOptions.length ? honorificOptions.map((item) => (
+              <button
+                key={`${item.file}-${item.label}`}
+                type="button"
+                role="option"
+                aria-label={`${item.key} — ${item.label}`}
+                onClick={() => insertHonorific(item.key)}
+                className="flex min-h-11 items-center gap-3 rounded-[var(--radius-sm)] px-2 text-start text-sm hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-8 shrink-0 bg-current"
+                  style={{
+                    maskImage: `url("${import.meta.env.BASE_URL}honorifics/${item.file}")`,
+                    WebkitMaskImage: `url("${import.meta.env.BASE_URL}honorifics/${item.file}")`,
+                    maskRepeat: 'no-repeat',
+                    WebkitMaskRepeat: 'no-repeat',
+                    maskPosition: 'center',
+                    WebkitMaskPosition: 'center',
+                    maskSize: 'contain',
+                    WebkitMaskSize: 'contain',
+                  }}
+                />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                <span dir="auto" className="shrink-0 rounded bg-[var(--surface-alt)] px-2 py-1 font-mono text-xs">({item.key})</span>
+              </button>
+            )) : <p className="m-0 p-3 text-sm text-[var(--text-secondary)]">موردی پیدا نشد.</p>}
+          </div>
+        </div>,
+        document.body,
+      )}
       {previewSelection && (
         <div className="fixed z-[90] flex gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-[var(--shadow-card)]" style={{ left: previewSelection.left, top: previewSelection.top }} role="toolbar" aria-label="قالب‌بندی متن انتخاب‌شده">
           <IconButton label="پررنگ" className="size-11 min-h-11" onMouseDown={(event) => event.preventDefault()} onClick={() => formatPreviewSelection('bold')}><Bold aria-hidden="true" className="size-6" /></IconButton>
