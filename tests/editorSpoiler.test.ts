@@ -4,6 +4,17 @@ import { describe, expect, it } from 'vitest'
 import { buildSpoiler } from '../src/lib/editorElements.ts'
 import { createMarkdownProcessor } from '../src/lib/markdown.ts'
 
+describe('editor rich-text HTML output', () => {
+  it('renders saved bold, italic, and strike formatting after the editor loses focus', async () => {
+    const processor = createMarkdownProcessor({})
+    const file = await processor.process('<strong>Bold</strong> <em>Italic</em> <del>Strike</del>')
+    const html = renderToStaticMarkup(file.result as ReactElement)
+    expect(html).toContain('<strong>Bold</strong>')
+    expect(html).toContain('<em>Italic</em>')
+    expect(html).toContain('<del>Strike</del>')
+  })
+})
+
 describe('editor spoiler syntax', () => {
   it.each([
     ['default', '||راز||', 'false', ''],

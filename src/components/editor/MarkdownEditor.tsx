@@ -29,9 +29,19 @@ function serializeEditableNode(node: Node): string {
   const inner = [...node.childNodes].map(serializeEditableNode).join('')
   const tag = node.tagName.toLowerCase()
   if (tag === 'span' && node.dataset.pastedPlain === 'true') return escapePlainTextForMarkdown(inner)
-  if (tag === 'strong' || tag === 'b') return `**${inner}**`
-  if (tag === 'em' || tag === 'i') return `*${inner}*`
-  if (tag === 's' || tag === 'del' || tag === 'strike') return `~~${inner}~~`
+  if (tag === 'span' && node.getAttribute('style')) {
+    let styled = inner
+    const weight = Number.parseInt(node.style.fontWeight, 10)
+    if (node.style.fontWeight === 'bold' || weight >= 600) styled = `<strong>${styled}</strong>`
+    if (node.style.fontStyle === 'italic') styled = `<em>${styled}</em>`
+    const decoration = `${node.style.textDecoration} ${node.style.textDecorationLine}`
+    if (decoration.includes('line-through')) styled = `<del>${styled}</del>`
+    if (decoration.includes('underline')) styled = `<u>${styled}</u>`
+    return styled
+  }
+  if (tag === 'strong' || tag === 'b') return `<strong>${inner}</strong>`
+  if (tag === 'em' || tag === 'i') return `<em>${inner}</em>`
+  if (tag === 's' || tag === 'del' || tag === 'strike') return `<del>${inner}</del>`
   if (tag === 'u') return `<u>${inner}</u>`
   if (tag === 'code') return `\`${inner}\``
   if (tag === 'a') return `[${inner}](${node.getAttribute('href') ?? ''})`
