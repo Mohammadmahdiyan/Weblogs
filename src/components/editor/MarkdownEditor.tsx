@@ -514,7 +514,7 @@ export function MarkdownEditor({
 
   return (
     <div ref={editorRef} className="grid min-w-0 max-w-full gap-3" onBlur={handleEditorBlur}>
-      <div className="sticky top-2 z-20 grid min-w-0 max-w-full gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)]/95 p-2 shadow-[var(--shadow-card)] backdrop-blur">
+      <div className="sticky top-2 z-50 grid min-w-0 max-w-full gap-2 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)]/95 p-2 shadow-[var(--shadow-card)] backdrop-blur">
         <div role="tablist" aria-label="گروه دکمه‌ها" className="flex min-w-0 flex-wrap gap-1">
           {GROUPS.map((id) => (
             <Button key={id} type="button" variant={group === id ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={group === id} onMouseDown={(event) => event.preventDefault()} onClick={() => setGroup(id)} className="min-h-10">
