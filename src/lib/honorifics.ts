@@ -92,6 +92,6 @@ export const honorifics: Record<string, HonorificConfig> = {
   'صلى الله عليه وآله': createHonorific('saa.svg', 'صلى الله عليه و آله'),
 
   // حفظه الله
-  حف: createHonorific('haf.svg', 'حفظه الله'),
-  'حفظه الله': createHonorific('haf.svg', 'حفظه الله'),
+  حف: createHonorific('hfz.svg', 'حفظه الله'),
+  'حفظه الله': createHonorific('hfz.svg', 'حفظه الله'),
 }
