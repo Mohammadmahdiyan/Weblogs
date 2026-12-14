@@ -122,7 +122,10 @@ export function MarkdownEditor({
       if (target.closest('[data-honorific-picker], [data-editor-element-id="honorific"]')) return
       setHonorificOpen(false)
     }
-    const closeOnViewportChange = () => setHonorificOpen(false)
+    const closeOnViewportChange = (event: Event) => {
+      if (event.type === 'scroll' && event.target instanceof Element && event.target.closest('[data-honorific-picker]')) return
+      setHonorificOpen(false)
+    }
     document.addEventListener('pointerdown', closeOnOutside, true)
     window.addEventListener('resize', closeOnViewportChange)
     window.addEventListener('scroll', closeOnViewportChange, true)
