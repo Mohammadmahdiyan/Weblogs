@@ -5,7 +5,7 @@ import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
 import { escapePlainTextForMarkdown } from '../../lib/editorDoc'
 import { EDITOR_ELEMENTS, GROUP_LABELS, applyAction, replaceRange, type Edit, type EditorElement, type GroupId } from '../../lib/editorElements'
-import { honorifics } from '../../lib/honorifics'
+import { honorifics, normalizeHonorificSearchText } from '../../lib/honorifics'
 import { MarkdownRenderer } from '../MarkdownRenderer'
 import { ElementDialog, type ArticleOption, type StickerRegistration } from './ElementDialog'
 import { Button, IconButton, Modal } from './ui'
@@ -158,8 +158,8 @@ export function MarkdownEditor({
         groups.set(signature, { key, aliases: [key], label: config.label, file: config.file })
       }
     }
-    const query = honorificSearch.trim().toLocaleLowerCase()
-    return [...groups.values()].filter((item) => `${item.aliases.join(' ')} ${item.label}`.toLocaleLowerCase().includes(query))
+    const query = normalizeHonorificSearchText(honorificSearch)
+    return [...groups.values()].filter((item) => normalizeHonorificSearchText(`${item.aliases.join(' ')} ${item.label}`).includes(query))
   }, [honorificSearch])
 
   const getRange = (): [number, number] => activeSelection
