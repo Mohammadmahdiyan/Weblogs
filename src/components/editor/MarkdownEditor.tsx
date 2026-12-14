@@ -147,13 +147,19 @@ export function MarkdownEditor({
   }, [value, blocks.length])
   const visible = useMemo(() => EDITOR_ELEMENTS.filter((element) => element.group === group), [group])
   const honorificOptions = useMemo(() => {
-    const groups = new Map<string, { key: string; label: string; file: string }>()
+    const groups = new Map<string, { key: string; aliases: string[]; label: string; file: string }>()
     for (const [key, config] of Object.entries(honorifics)) {
       const signature = `${config.file}\u0000${config.label}`
       const current = groups.get(signature)
-      if (!current || key.length < current.key.length) groups.set(signature, { key, label: config.label, file: config.file })
+      if (current) {
+        current.aliases.push(key)
+        if (key.length < current.key.length) current.key = key
+      } else {
+        groups.set(signature, { key, aliases: [key], label: config.label, file: config.file })
+      }
     }
-    return [...groups.values()].filter((item) => `${item.key} ${item.label}`.toLocaleLowerCase().includes(honorificSearch.trim().toLocaleLowerCase()))
+    const query = honorificSearch.trim().toLocaleLowerCase()
+    return [...groups.values()].filter((item) => `${item.aliases.join(' ')} ${item.label}`.toLocaleLowerCase().includes(query))
   }, [honorificSearch])
 
   const getRange = (): [number, number] => activeSelection
