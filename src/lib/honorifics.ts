@@ -32,6 +32,15 @@ const createHonorific = (
   verticalAlign,
 })
 
+export const normalizeHonorificSearchText = (text: string): string =>
+  text
+    .toLocaleLowerCase()
+    .replace(/[\u064B-\u065F\u0670ـ]/g, '')
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\s+/g, ' ')
+    .trim()
+
 export const honorifics: Record<string, HonorificConfig> = {
   // درود بر پیامبر ﷺ
   ص: createHonorific('sas.svg', 'صلى الله عليه وسلم', MEDIUM_HONORIFIC_SIZE, MEDIUM_HONORIFIC_ALIGN),
