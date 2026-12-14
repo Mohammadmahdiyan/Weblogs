@@ -558,7 +558,20 @@ export function MarkdownEditor({
                   onClick={() => insertHonorific(item.key)}
                   className="flex min-h-11 items-center gap-3 rounded-[var(--radius-sm)] px-2 text-start text-sm hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-[var(--info)]"
                 >
-                  <img src={`${import.meta.env.BASE_URL}honorifics/${item.file}`} alt="" className="size-8 shrink-0 object-contain" />
+                  <span
+                    aria-hidden="true"
+                    className="size-8 shrink-0 bg-current"
+                    style={{
+                      maskImage: `url("${import.meta.env.BASE_URL}honorifics/${item.file}")`,
+                      WebkitMaskImage: `url("${import.meta.env.BASE_URL}honorifics/${item.file}")`,
+                      maskRepeat: 'no-repeat',
+                      WebkitMaskRepeat: 'no-repeat',
+                      maskPosition: 'center',
+                      WebkitMaskPosition: 'center',
+                      maskSize: 'contain',
+                      WebkitMaskSize: 'contain',
+                    }}
+                  />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   <span dir="auto" className="shrink-0 rounded bg-[var(--surface-alt)] px-2 py-1 font-mono text-xs">({item.key})</span>
                 </button>
