@@ -1,51 +1,64 @@
-export type WeatherKind = 'clear' | 'partly-cloudy' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'heavy-rain' | 'snow' | 'snow-heavy' | 'showers' | 'thunderstorm' | 'thunderstorm-rain'
+export type WeatherKind =
+  | 'sunny'
+  | 'partly-cloudy'
+  | 'cloudy'
+  | 'rain'
+  | 'heavy-rain'
+  | 'thunderstorm'
+  | 'stormy'
+  | 'snow'
+  | 'blizzard'
+  | 'fog'
+  | 'windy'
 
 export interface WeatherScene {
   kind: WeatherKind
   isNight: boolean
 }
 
+/** Exactly the eleven scene types shown in the no-image illustration. */
 export const RANDOM_WEATHER: readonly WeatherKind[] = [
-  'clear', 'partly-cloudy', 'cloudy', 'fog', 'drizzle', 'rain', 'heavy-rain',
-  'snow', 'snow-heavy', 'showers', 'thunderstorm', 'thunderstorm-rain',
+  'sunny', 'partly-cloudy', 'cloudy', 'rain', 'heavy-rain', 'thunderstorm', 'stormy', 'snow', 'blizzard', 'fog', 'windy',
 ]
 
 const WEATHER_WEIGHTS: readonly [WeatherKind, number][] = [
-  ['clear', 34], ['partly-cloudy', 26], ['cloudy', 17], ['fog', 4], ['drizzle', 4], ['rain', 6],
-  ['heavy-rain', 1], ['snow', 2], ['snow-heavy', 0.5], ['showers', 3], ['thunderstorm', 1], ['thunderstorm-rain', 1.5],
+  ['sunny', 34], ['partly-cloudy', 26], ['cloudy', 17], ['rain', 7], ['heavy-rain', 2],
+  ['thunderstorm', 1], ['stormy', 1], ['snow', 2], ['blizzard', 0.5], ['fog', 4], ['windy', 5.5],
 ]
 
 export function randomWeather(random: () => number = Math.random): WeatherScene {
   const total = WEATHER_WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0)
   let pick = random() * total
-  let kind: WeatherKind = 'clear'
+  let kind: WeatherKind = 'sunny'
   for (const [candidate, weight] of WEATHER_WEIGHTS) {
     pick -= weight
     if (pick < 0) { kind = candidate; break }
   }
-  return { kind, isNight: new Date().getHours() < 6 || new Date().getHours() >= 19 }
+  const hour = new Date().getHours()
+  return { kind, isNight: hour < 6 || hour >= 19 }
 }
 
-/** Maps the Open-Meteo WMO weather code to one of twelve illustrated scene types. */
-export function weatherFromCode(code: number, isDay: boolean): WeatherScene {
+/** Convert WMO codes and wind speed (km/h) to the site's deliberately small set of illustrated scenes. */
+export function weatherFromCode(code: number, isDay: boolean, windSpeedKmh = 0): WeatherScene {
   let kind: WeatherKind
-  if (code === 0) kind = 'clear'
-  else if (code === 1 || code === 2) kind = 'partly-cloudy'
+  if (code === 0 || code === 1) kind = 'sunny'
+  else if (code === 2) kind = 'partly-cloudy'
   else if (code === 3) kind = 'cloudy'
   else if (code === 45 || code === 48) kind = 'fog'
-  else if (code === 51 || code === 53 || code === 55 || code === 56 || code === 57) kind = 'drizzle'
-  else if (code === 61 || code === 63 || code === 66 || code === 67) kind = 'rain'
+  else if ([51, 53, 55, 56, 57, 61, 63, 66, 67, 80, 81].includes(code)) kind = 'rain'
   else if (code === 65 || code === 82) kind = 'heavy-rain'
-  else if (code === 71 || code === 73 || code === 77) kind = 'snow'
-  else if (code === 75 || code ===  snowCode) kind = 'snow-heavy'
-  else if (code === 80 || code === 81) kind = 'showers'
-  else if (code === 95) kind = 'thunderstorm'
-  else if (code === 96 || code === 99) kind = 'thunderstorm-rain'
+  else if ([71, 73, 75, 77, 85, 86].includes(code)) kind = 'snow'
+  else if ([95, 96, 99].includes(code)) kind = 'thunderstorm'
   else kind = 'partly-cloudy'
+
+  // Strong winds change ordinary scenes to a wind scene; snow with strong wind becomes a blizzard.
+  // Thunderstorms retain their lightning scene, which is the more useful visual signal.
+  if (kind === 'snow' && windSpeedKmh >= 35) kind = 'blizzard'
+  else if (kind !== 'thunderstorm' && windSpeedKmh >= 65) kind = 'stormy'
+  else if (kind !== 'thunderstorm' && windSpeedKmh >= 35) kind = 'windy'
+
   return { kind, isNight: !isDay }
 }
-
-const snowCode = 86
 
 let visitorWeatherPromise: Promise<WeatherScene> | undefined
 
@@ -67,10 +80,15 @@ export function getVisitorWeather(): Promise<WeatherScene> {
 
 export async function fetchWeatherAt(latitude: number, longitude: number, signal?: AbortSignal): Promise<WeatherScene> {
   const url = new URL('https://api.open-meteo.com/v1/forecast')
-  url.search = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), current: 'weather_code,is_day', forecast_days: '1' }).toString()
+  url.search = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    current: 'weather_code,is_day,wind_speed_10m',
+    forecast_days: '1',
+  }).toString()
   const response = await fetch(url, { signal })
   if (!response.ok) throw new Error(`Weather request failed: ${response.status}`)
-  const data = await response.json() as { current?: { weather_code?: number; is_day?: number } }
+  const data = await response.json() as { current?: { weather_code?: number; is_day?: number; wind_speed_10m?: number } }
   if (typeof data.current?.weather_code !== 'number' || typeof data.current.is_day !== 'number') throw new Error('Weather data unavailable')
-  return weatherFromCode(data.current.weather_code, data.current.is_day === 1)
+  return weatherFromCode(data.current.weather_code, data.current.is_day === 1, data.current.wind_speed_10m ?? 0)
 }

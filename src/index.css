@@ -991,42 +991,45 @@ body {
   animation: ni-twinkle 2.6s ease-in-out infinite;
   animation-delay: var(--d, 0s);
 }
-.ni-precipitation, .ni-snowfall, .ni-fog, .ni-lightning, .ni-weather-cloud { opacity: 0; transition: opacity 2.4s ease; }
-.no-image[data-weather='drizzle'] .ni-precipitation,
+.ni-precipitation, .ni-snowfall, .ni-fog, .ni-lightning, .ni-weather-cloud, .ni-wind { opacity: 0; transition: opacity 2.4s ease; }
+.ni-wind { transform: translateX(-20px); }
+.no-image[data-weather='windy'] .ni-wind,
+.no-image[data-weather='stormy'] .ni-wind,
+.no-image[data-weather='blizzard'] .ni-wind { animation: ni-breeze 3s ease-in-out infinite alternate; }
 .no-image[data-weather='rain'] .ni-precipitation,
-.no-image[data-weather='heavy-rain'] .ni-precipitation,
-.no-image[data-weather='showers'] .ni-precipitation,
-.no-image[data-weather='thunderstorm-rain'] .ni-precipitation { opacity: .72; }
-.no-image[data-weather='drizzle'] .ni-weather-cloud,
+.no-image[data-weather='heavy-rain'] .ni-precipitation { opacity: .78; }
 .no-image[data-weather='rain'] .ni-weather-cloud,
 .no-image[data-weather='heavy-rain'] .ni-weather-cloud,
-.no-image[data-weather='showers'] .ni-weather-cloud,
 .no-image[data-weather='thunderstorm'] .ni-weather-cloud,
-.no-image[data-weather='thunderstorm-rain'] .ni-weather-cloud,
+.no-image[data-weather='stormy'] .ni-weather-cloud,
 .no-image[data-weather='snow'] .ni-weather-cloud,
-.no-image[data-weather='snow-heavy'] .ni-weather-cloud { opacity: .88; }
+.no-image[data-weather='blizzard'] .ni-weather-cloud { opacity: .88; }
 .no-image[data-weather='thunderstorm'] .ni-weather-cloud,
-.no-image[data-weather='thunderstorm-rain'] .ni-weather-cloud { fill: var(--no-image-storm-cloud); }
+.no-image[data-weather='stormy'] .ni-weather-cloud,
+.no-image[data-weather='blizzard'] .ni-weather-cloud { fill: var(--no-image-storm-cloud); }
 .no-image[data-weather='snow'] .ni-snowfall,
-.no-image[data-weather='snow-heavy'] .ni-snowfall { opacity: .85; }
+.no-image[data-weather='blizzard'] .ni-snowfall { opacity: .9; }
 .no-image[data-weather='fog'] .ni-fog { opacity: .32; }
 .no-image[data-weather='fog'] .ni-weather-cloud,
 .no-image[data-weather='cloudy'] .ni-weather-cloud { opacity: .78; }
 .no-image[data-weather='partly-cloudy'] .ni-weather-cloud { opacity: .45; }
-.no-image[data-weather='thunderstorm'] .ni-lightning,
-.no-image[data-weather='thunderstorm-rain'] .ni-lightning { opacity: 1; animation: ni-flash 4s ease-in-out infinite; }
+.no-image[data-weather='windy'] .ni-weather-cloud { opacity: .7; }
+.no-image[data-weather='thunderstorm'] .ni-lightning { opacity: 1; animation: ni-flash 4s ease-in-out infinite; }
+.no-image[data-weather='windy'] .ni-wind,
+.no-image[data-weather='stormy'] .ni-wind,
+.no-image[data-weather='blizzard'] .ni-wind { opacity: .72; }
 .ni-rain-drop, .ni-snowflake { animation: ni-fall 1.6s linear infinite; animation-delay: var(--d, 0s); }
-.no-image[data-weather='heavy-rain'] .ni-rain-drop,
-.no-image[data-weather='thunderstorm-rain'] .ni-rain-drop { animation-duration: .6s; }
+.no-image[data-weather='heavy-rain'] .ni-rain-drop { animation-duration: .6s; }
+.no-image[data-weather='blizzard'] .ni-snowflake { animation-duration: .7s; }
 .ni-meteor { animation: ni-meteor 13s ease-in infinite; }
 .ni-meteor-late { animation-delay: -7s; }
 .ni-aircraft { transform: translate(var(--x, -50px), var(--y)); animation: ni-fly 48s linear var(--d) infinite; }
 .ni-vehicle { animation: ni-drive 28s linear var(--d) infinite; }
 .no-image[data-time='night'] .ni-meteor { display: inline; }
 .no-image[data-time='day'] .ni-meteor { display: none; }
-.no-image[data-weather='clear'] .ni-weather-cloud,
-.no-image[data-weather='partly-cloudy'] .ni-weather-cloud { opacity: .38; }
+.no-image[data-weather='sunny'] .ni-weather-cloud { opacity: 0; }
 @keyframes ni-fall { to { transform: translateY(55px); } }
+@keyframes ni-breeze { from { transform: translateX(-20px); } to { transform: translateX(20px); } }
 @keyframes ni-flash { 0%, 88%, 92%, 100% { opacity: 0; } 89%, 91% { opacity: .9; } }
 @keyframes ni-meteor { 0%, 72%, 100% { transform: translate(710px, 15px); opacity: 0; } 75% { opacity: 1; } 83% { transform: translate(280px, 210px); opacity: 0; } }
 @keyframes ni-fly { from { transform: translate(-40px, var(--y)); } to { transform: translate(700px, calc(var(--y) - 30px)); } }

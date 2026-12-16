@@ -184,6 +184,11 @@ export function NoImage({ className = '', loading = false }: { className?: strin
           </g>
 
           <g className="ni-weather-cloud" fill={color('cloud')} opacity=".72"><path d="M390 118c0-13 10-23 23-23 5-16 20-26 37-26 20 0 35 13 39 31 13 1 23 11 23 24H390z" /></g>
+          <g className="ni-wind" fill="none" stroke={color('rain')} strokeWidth="3" strokeLinecap="round">
+            <path d="M255 91h115q19 0 19-13 0-10-10-10-8 0-10 7" />
+            <path d="M292 111h147q18 0 18 12 0 10-10 10-8 0-9-7" />
+            <path d="M333 75h83q15 0 15-10 0-8-8-8" />
+          </g>
           {/* Weather effects: precipitation, fog and occasional lightning, selected from the local forecast. */}
           <g className="ni-precipitation" stroke={color('rain')} strokeWidth="2" strokeLinecap="round" opacity=".72">
             {Array.from({ length: 18 }, (_, i) => <path key={i} className="ni-rain-drop" style={{ '--d': `${(i % 9) * -0.17}s` } as CSSProperties} d={`M${390 + (i % 9) * 13} ${139 + (i % 3) * 6}v${8 + (i % 3) * 4}`} />)}
