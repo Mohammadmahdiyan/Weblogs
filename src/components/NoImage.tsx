@@ -200,7 +200,8 @@ export function NoImage({ className = '', loading = false }: { className?: strin
           <path className="ni-lightning" d="m460 70-23 42h18l-14 31 39-48h-20l14-25z" fill={color('lightning')} />
 
           {aircraft.map((plane, index) => <g key={index} className="ni-aircraft" style={{ '--d': `${plane.delay}s`, '--y': `${plane.y}px` } as CSSProperties} fill={color('aircraft')}>
-            <path d="M0 16 25 12 42 0h8l-7 13 27-2 13 5-13 5-27-2 7 13h-8L25 20z" />
+            <path d="M0 12 20 9 32 0h5l-6 10 20-1 13 3-13 3-20-1 6 10h-5L20 15z" />
+            <path d="M40 11.5h2v1h-2zm4 0h2v1h-2zm4 0h2v1h-2z" fill={color('sky')} />
           </g>)}
 
           {/* ── the land */}
@@ -238,8 +239,13 @@ export function NoImage({ className = '', loading = false }: { className?: strin
             <path d="M0 322c170-23 425 22 640-1v39c-215 25-436-18-640 7z" fill={color('road')} opacity=".9" />
             <path d="M0 341c194-22 409 21 640-1" fill="none" stroke={color('road-line')} strokeWidth="2" strokeDasharray="20 18" opacity=".72" />
           </g>
-          {traffic.map((vehicle, index) => <g key={index} className="ni-vehicle" style={{ '--d': `${vehicle.delay}s`, '--direction': vehicle.direction, '--lane': vehicle.lane, '--y': `${vehicle.lane ? 344 : 326}px` } as CSSProperties} fill={vehicle.kind === 'car' ? color('vehicle') : color('aircraft')}>
-            {vehicle.kind === 'car' ? <><path d="M0 10 3 4h5l4-4h11l5 4h5l3 6v5H0z" /><circle cx="8" cy="15" r="3" fill={color('road')} /><circle cx="29" cy="15" r="3" fill={color('road')} /></> : <><circle cx="4" cy="13" r="3" fill="none" stroke={color('vehicle')} strokeWidth="2"/><circle cx="23" cy="13" r="3" fill="none" stroke={color('vehicle')} strokeWidth="2"/><path d="M4 13 9 7h7l7 6h-8l-4-5-3 5z" fill="none" stroke={color('vehicle')} strokeWidth="2" /></>}
+          {traffic.map((vehicle, index) => <g key={index} className="ni-vehicle" style={{ '--d': `${vehicle.delay}s`, '--direction': vehicle.direction, '--lane': vehicle.lane, '--y': `${vehicle.kind === 'motorcycle' ? (vehicle.lane ? 324 : 306) : (vehicle.lane ? 339 : 321)}px` } as CSSProperties} fill={vehicle.kind === 'car' ? color('vehicle') : color('aircraft')}>
+            {vehicle.kind === 'car' ? <><path d="M0 10 3 4h5l4-4h11l5 4h5l3 6v5H0z" /><circle cx="8" cy="15" r="3" fill={color('road')} /><circle cx="29" cy="15" r="3" fill={color('road')} /></> : <g stroke={color('vehicle')} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" transform="scale(1.1)">
+              <circle cx="9" cy="25" r="6" /><circle cx="38" cy="25" r="6" />
+              <path d="m9 25 9-12 9 12H9l7-9h13l9 9-8-1-5-8m-7-3 7-2 5 3" />
+              <circle cx="23" cy="3.5" r="3" fill={color('vehicle')} stroke="none" />
+              <path d="m22 7 5 7 8 3m-9-2-7 7 7 3m-5-10-7 3" />
+            </g>}
           </g>)}
 
           {/* sparkles in the grass: flowers' glint by day, fireflies by night */}
