@@ -23,8 +23,6 @@ export interface SiteConfig {
    * Leave it '' to show a letter instead of a picture.
    */
   profile: { name: string; avatar: string }
-  /** Use the visitor's location for live no-image weather (browser asks permission); false uses a random scene. */
-  noImageWeather: boolean
   /** Daily story (header ring). See «استوری» in README.md. */
   story: { enabled: boolean; slideSeconds: number }
 }
@@ -70,7 +68,6 @@ const siteConfig: SiteConfig = {
     name: 'وبلاگ اسلامی',
     avatar: 'profile.jpg',
   },
-  noImageWeather: true,
   story: {
     enabled: true,
     // Time each picture / text stays on screen.

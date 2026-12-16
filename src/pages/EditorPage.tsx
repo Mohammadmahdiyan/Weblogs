@@ -1458,30 +1458,30 @@ export function EditorPage() {
               برای ویرایش، روی هر بخش از پیش‌نمایش کلیک کنید؛ دکمه‌های بالای صفحه ابزارهای نوشتن را در دسترس می‌گذارند.
             </p>
             {draft.collection === 'books' && (
-              <div className="grid gap-3 lg:grid-cols-[11rem_minmax(0,1fr)]">
-                <nav aria-label="فهرست صفحات کتاب" className="flex max-w-full gap-2 overflow-x-auto pb-1 lg:grid lg:content-start lg:max-h-[36rem] lg:overflow-y-auto lg:overflow-x-hidden">
+              <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+                <nav aria-label="فهرست صفحات کتاب" className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 lg:grid lg:content-start lg:max-h-[36rem] lg:overflow-y-auto lg:overflow-x-hidden">
                   <button
                     type="button"
                     aria-current={activePage === 0 ? 'page' : undefined}
                     onClick={() => setActivePage(0)}
-                    className={`min-h-11 shrink-0 rounded-[var(--radius-md)] border px-3 py-2 text-sm ${activePage === 0 ? 'border-[var(--brand)] bg-[var(--surface-alt)] font-bold' : 'border-[var(--border-light)] bg-[var(--surface)]'}`}
+                    className={`min-h-11 min-w-0 shrink-0 truncate rounded-[var(--radius-md)] border px-3 py-2 text-sm ${activePage === 0 ? 'border-[var(--brand)] bg-[var(--surface-alt)] font-bold' : 'border-[var(--border-light)] bg-[var(--surface)]'}`}
                   >
                     مقدمه
                   </button>
                   {[...draft.pages].sort((first, second) => first.number - second.number).map((page, index, sorted) => (
-                    <div key={page.number} className="flex shrink-0 items-center gap-1 rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-1 sm:w-full sm:justify-between">
+                    <div key={page.number} className="flex min-w-0 shrink-0 items-center gap-1 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-light)] bg-[var(--surface)] p-1 sm:w-full sm:justify-between">
                       <button
                         type="button"
                         aria-current={activePage === index + 1 ? 'page' : undefined}
                         onClick={() => setActivePage(index + 1)}
-                        className={`min-h-10 flex-1 rounded-[var(--radius-sm)] px-3 text-sm ${activePage === index + 1 ? 'bg-[var(--surface-alt)] font-bold text-[var(--brand)]' : ''}`}
+                        className={`min-h-10 min-w-0 flex-1 truncate rounded-[var(--radius-sm)] px-2 text-start text-sm ${activePage === index + 1 ? 'bg-[var(--surface-alt)] font-bold text-[var(--brand)]' : ''}`}
                       >
                         صفحهٔ {page.number.toLocaleString('fa-IR')}{page.label ? ` — ${page.label}` : ''}
                       </button>
                       <div className="flex items-center">
-                        <IconButton label={`انتقال صفحهٔ ${page.number} به بالا`} onClick={() => movePage(draft.pages.findIndex((item) => item.number === page.number), -1)} disabled={index === 0} className="size-10 min-h-10 p-0"><ChevronUp aria-hidden="true" className="size-4" /></IconButton>
-                        <IconButton label={`انتقال صفحهٔ ${page.number} به پایین`} onClick={() => movePage(draft.pages.findIndex((item) => item.number === page.number), 1)} disabled={index === sorted.length - 1} className="size-10 min-h-10 p-0"><ChevronDown aria-hidden="true" className="size-4" /></IconButton>
-                        <IconButton label={`حذف صفحهٔ ${page.number}`} onClick={() => requestDeletePage(draft.pages.findIndex((item) => item.number === page.number))} className="size-10 min-h-10 p-0"><Trash2 aria-hidden="true" className="size-4" /></IconButton>
+                        <IconButton label={`انتقال صفحهٔ ${page.number} به بالا`} onClick={() => movePage(draft.pages.findIndex((item) => item.number === page.number), -1)} disabled={index === 0} className="size-9 min-h-9 shrink-0 p-0"><ChevronUp aria-hidden="true" className="size-5" /></IconButton>
+                        <IconButton label={`انتقال صفحهٔ ${page.number} به پایین`} onClick={() => movePage(draft.pages.findIndex((item) => item.number === page.number), 1)} disabled={index === sorted.length - 1} className="size-9 min-h-9 shrink-0 p-0"><ChevronDown aria-hidden="true" className="size-5" /></IconButton>
+                        <IconButton label={`حذف صفحهٔ ${page.number}`} onClick={() => requestDeletePage(draft.pages.findIndex((item) => item.number === page.number))} className="size-9 min-h-9 shrink-0 p-0"><Trash2 aria-hidden="true" className="size-5" /></IconButton>
                       </div>
                     </div>
                   ))}
