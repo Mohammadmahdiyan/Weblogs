@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import siteConfig from '../site.config'
 import { createSkyEvent, crossing, type SkyActor } from '../lib/skyEvents'
+import { getVisitorWeather, randomWeather, type WeatherScene } from '../lib/noImageWeather'
 
 /** The animation delay of one star / tree / sparkle (read by the CSS as `--d`). */
 const delay = (seconds: number): CSSProperties => ({ '--d': `${seconds}s` }) as CSSProperties
@@ -49,9 +51,51 @@ export function NoImage({ className = '', loading = false }: { className?: strin
   // The first event is already under way when the picture appears. When everything of an event has crossed,
   // after a pause the next, different event begins.
   const [event, setEvent] = useState(() => ({ id: 0, actors: createSkyEvent(Math.random, true) }))
+  const [scene, setScene] = useState<WeatherScene>(() => randomWeather())
+  const [batteryLow, setBatteryLow] = useState(false)
+  const [mountains] = useState(() => Array.from({ length: 3 + Math.floor(Math.random() * 4) }, (_, index) => ({
+    x: index * 640 / 5 - 70 + Math.random() * 45,
+    y: 94 + Math.random() * 85,
+    width: 100 + Math.random() * 115,
+    height: 90 + Math.random() * 100,
+  })))
+  const [traffic] = useState(() => Array.from({ length: Math.floor(Math.random() * 4) }, (_, index) => ({ kind: Math.random() < 0.55 ? 'car' : 'motorcycle', delay: -Math.random() * 28, lane: index % 2, direction: Math.random() < 0.5 ? 1 : -1 })))
+  const [aircraft] = useState(() => Math.random() < 0.65 ? [{ delay: -Math.random() * 50, y: 75 + Math.random() * 75 }] : [])
+  const [trees] = useState(() => Array.from({ length: 5 + Math.floor(Math.random() * 7) }, (_, index) => ({
+    x: 25 + index * 590 / 10 + Math.random() * 36,
+    y: 310 + Math.random() * 32,
+    scale: 0.42 + Math.random() * 0.72,
+    shape: Math.floor(Math.random() * 3),
+  })))
   const finished = useRef(0)
   const pause = useRef(0)
   useEffect(() => () => window.clearTimeout(pause.current), [])
+  useEffect(() => {
+    if (!siteConfig.noImageWeather) return
+    let cancelled = false
+    void getVisitorWeather().then((next) => {
+      if (!cancelled) setScene(next)
+    }).catch(() => {
+      // Location is optional: denied or unavailable permission leaves the immediate random scene in place.
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    type BatteryInfo = { level: number; addEventListener: (name: 'levelchange', listener: () => void) => void; removeEventListener: (name: 'levelchange', listener: () => void) => void }
+    const batteryNavigator = navigator as Navigator & { getBattery?: () => Promise<BatteryInfo> }
+    if (!batteryNavigator.getBattery) return
+    let battery: BatteryInfo | undefined
+    const update = () => setBatteryLow(Boolean(battery && battery.level < 0.1))
+    let alive = true
+    void batteryNavigator.getBattery().then((info) => {
+      if (!alive) return
+      battery = info
+      update()
+      battery.addEventListener('levelchange', update)
+    }).catch(() => {})
+    return () => { alive = false; battery?.removeEventListener('levelchange', update) }
+  }, [])
 
   function onActorEnd() {
     finished.current += 1
@@ -70,6 +114,9 @@ export function NoImage({ className = '', loading = false }: { className?: strin
       role="img"
       aria-label={loading ? 'در حال بارگذاری تصویر' : 'تصویر پیش‌فرض مقاله'}
       aria-busy={loading || undefined}
+      data-weather={scene.kind}
+      data-time={scene.isNight ? 'night' : 'day'}
+      data-low-battery={batteryLow ? 'true' : 'false'}
       className={`no-image aspect-video w-full overflow-hidden ${loading ? 'no-image-loading' : ''} ${className}`}
     >
       <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="block size-full">
@@ -119,8 +166,10 @@ export function NoImage({ className = '', loading = false }: { className?: strin
               <path className="ni-star" style={delay(0.6)} d="M190 125l2.2 5.8 5.8 2.2-5.8 2.2-2.2 5.8-2.2-5.8-5.8-2.2 5.8-2.2z" />
               <path className="ni-star" style={delay(1.9)} d="M558 153l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z" />
             </g>
-            <circle className="ni-glow" cx="486" cy="104" r="68" fill={`url(#${id('sun')})`} />
-            <circle cx="486" cy="104" r="44" fill={`url(#${id('sun')})`} opacity=".96" />
+            <g className="ni-meteor" stroke={color('star')} strokeWidth="2" strokeLinecap="round"><path d="M0 0l-48 24" /><path d="M0 0l-30 16" /></g>
+            <g className="ni-meteor ni-meteor-late" stroke={color('star')} strokeWidth="1.5" strokeLinecap="round"><path d="M0 0l-38 19" /></g>
+            <circle cx="486" cy="104" r="44" fill={color('moon')} opacity=".96" />
+            <circle cx="500" cy="93" r="39" fill={color('sky')} opacity=".9" />
             <g fill={color('sky')} opacity=".2">
               <circle cx="472" cy="92" r="8" />
               <circle cx="500" cy="118" r="6" />
@@ -140,6 +189,21 @@ export function NoImage({ className = '', loading = false }: { className?: strin
             <path d="M334 91c0-7 6-13 13-13 2-9 10-15 20-15 11 0 19 7 21 17 7 1 12 6 12 13h-66z" opacity=".45" />
           </g>
 
+          <g className="ni-weather-cloud" fill={color('cloud')} opacity=".72"><path d="M390 118c0-13 10-23 23-23 5-16 20-26 37-26 20 0 35 13 39 31 13 1 23 11 23 24H390z" /></g>
+          {/* Weather effects: precipitation, fog and occasional lightning, selected from the local forecast. */}
+          <g className="ni-precipitation" stroke={color('rain')} strokeWidth="2" strokeLinecap="round" opacity=".72">
+            {Array.from({ length: 28 }, (_, i) => <path key={i} className="ni-rain-drop" style={{ '--d': `${(i % 9) * -0.17}s` } as CSSProperties} d={`M${18 + (i * 47) % 620} ${55 + (i * 31) % 160}v${8 + (i % 3) * 4}`} />)}
+          </g>
+          <g className="ni-snowfall" fill={color('snow')} opacity=".85">
+            {Array.from({ length: 28 }, (_, i) => <circle key={i} className="ni-snowflake" style={{ '--d': `${(i % 12) * -0.35}s` } as CSSProperties} cx={15 + (i * 43) % 620} cy={40 + (i * 29) % 190} r={1.2 + (i % 3) * 0.7} />)}
+          </g>
+          <rect className="ni-fog" x="0" y="150" width="640" height="105" fill={color('cloud')} />
+          <path className="ni-lightning" d="m460 70-23 42h18l-14 31 39-48h-20l14-25z" fill={color('lightning')} />
+
+          {aircraft.map((plane, index) => <g key={index} className="ni-aircraft" style={{ '--d': `${plane.delay}s`, '--y': `${plane.y}px` } as CSSProperties} fill={color('aircraft')}>
+            <path d="M0 7 22 0l-7 7 11 4-2 3-13-2-6 5-2-1 2-6-5-2z" />
+          </g>)}
+
           {/* ── the land */}
           <path
             d="M0 221c48-23 84-20 126-8 43-28 85-24 127-5 47-32 99-26 141-5 44-27 90-26 132-7 45-18 77-11 114 4v160H0z"
@@ -150,30 +214,33 @@ export function NoImage({ className = '', loading = false }: { className?: strin
             fill={color('hill-back')}
             opacity=".66"
           />
-          <path d="M-31 305 105 165l54 61 104-117 132 159 56-62 111 92 94-56 38 29v129H-31z" fill={`url(#${id('mountain')})`} />
-          <path d="m87 183 18-18 19 20-9-3-5 5-6-7-7 8-5-5z" fill={color('snow')} opacity=".78" />
-          <path d="m237 137 26-28 26 28-10-3-6 7-10-9-10 9-6-7z" fill={color('snow')} />
-          <path d="m263 109 132 159-30-13-31 2-29-24-24 7-28-41-22-12z" fill={color('foreground')} opacity=".16" />
-          <path d="m435 222 16-16 18 17-8-3-5 5-5-6-7 6-4-5z" fill={color('snow')} opacity=".7" />
-          <path d="m263 109 74 144-24-18-20-5-20-37-19-19-16-30z" fill={color('snow')} opacity=".08" />
+          {mountains.map((mountain, index) => {
+            const peak = mountain.x + mountain.width / 2
+            const base = 306 + (index % 2) * 22
+            return <g key={index}>
+              <path d={`M${mountain.x} ${base} L${peak} ${mountain.y} L${mountain.x + mountain.width} ${base} Z`} fill={`url(#${id('mountain')})`} />
+              <path d={`M${peak - mountain.width * 0.13} ${mountain.y + mountain.height * 0.18} L${peak} ${mountain.y} L${peak + mountain.width * 0.14} ${mountain.y + mountain.height * 0.18} L${peak + mountain.width * 0.03} ${mountain.y + mountain.height * 0.16} L${peak} ${mountain.y + mountain.height * 0.24} L${peak - mountain.width * 0.04} ${mountain.y + mountain.height * 0.16} Z`} fill={color('snow')} opacity=".78" />
+            </g>
+          })}
 
           <path d="M-20 326c76-46 141-49 210-22 60-29 124-31 186-6 69-35 142-39 264 2v100H-20z" fill={color('foreground')} />
           <path d="M286 360c-6-28-6-46 10-67 12-17 27-27 45-39-5 18-13 31-25 44-13 16-14 35-5 62z" fill={`url(#${id('path')})`} opacity=".8" />
           <path d="M319 360c-3-24 1-39 14-56" fill="none" stroke={color('snow')} strokeWidth="2" opacity=".38" />
 
-          {/* trees (they sway) */}
+          {/* Random evergreen, round-canopy and slender trees */}
           <g fill={color('foreground')}>
-            <g className="ni-tree" style={delay(0)}>
-              <path d="m62 303 23-49 23 49z" />
-              <path d="m72 322 28-59 28 59z" />
-              <path d="m85 254 8 17h-16z" fill={color('snow')} opacity=".56" />
-            </g>
-            <g className="ni-tree" style={delay(1.4)}>
-              <path d="m547 296 20-43 20 43z" />
-              <path d="m537 319 29-61 29 61z" />
-              <path d="m566 253 7 15h-14z" fill={color('snow')} opacity=".56" />
-            </g>
+            {trees.map((tree, index) => <g key={index} className="ni-tree" style={delay(index * 0.31)} transform={`translate(${tree.x} ${tree.y}) scale(${tree.scale})`}>
+              {tree.shape === 0 ? <><path d="M0-62-24-15h14L-29 8h20v22h18V8h20L10-15h14z" /><path d="m-7-47 7-15 7 15z" fill={color('snow')} opacity=".55" /></> : tree.shape === 1 ? <><path d="M-3 24v-28h6v28z" /><circle cx="0" cy="-18" r="19" /><circle cx="-13" cy="-5" r="13" /><circle cx="13" cy="-5" r="13" /></> : <><path d="M-3 24v-46h6v46z" /><path d="M0-54c-17 12-20 30-2 35-12 10-9 22 2 24 12-6 14-17 3-25 15-8 13-25-3-34z" /></>}
+            </g>)}
           </g>
+
+          <g className="ni-road">
+            <path d="M0 322c170-23 425 22 640-1v39c-215 25-436-18-640 7z" fill={color('road')} opacity=".9" />
+            <path d="M0 341c194-22 409 21 640-1" fill="none" stroke={color('road-line')} strokeWidth="2" strokeDasharray="20 18" opacity=".72" />
+          </g>
+          {traffic.map((vehicle, index) => <g key={index} className="ni-vehicle" style={{ '--d': `${vehicle.delay}s`, '--direction': vehicle.direction, '--lane': vehicle.lane, '--y': `${vehicle.lane ? 344 : 326}px` } as CSSProperties} fill={vehicle.kind === 'car' ? color('vehicle') : color('aircraft')}>
+            {vehicle.kind === 'car' ? <><path d="M0 10 3 4h5l4-4h11l5 4h5l3 6v5H0z" /><circle cx="8" cy="15" r="3" fill={color('road')} /><circle cx="29" cy="15" r="3" fill={color('road')} /></> : <><circle cx="4" cy="13" r="3" fill="none" stroke={color('vehicle')} strokeWidth="2"/><circle cx="23" cy="13" r="3" fill="none" stroke={color('vehicle')} strokeWidth="2"/><path d="M4 13 9 7h7l7 6h-8l-4-5-3 5z" fill="none" stroke={color('vehicle')} strokeWidth="2" /></>}
+          </g>)}
 
           {/* sparkles in the grass: flowers' glint by day, fireflies by night */}
           <g fill={color('sun')} opacity=".72">

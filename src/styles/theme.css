@@ -67,6 +67,13 @@
   --no-image-snow: #f5f1e8;
   --no-image-cloud: #ffffff;
   --no-image-star: #ffffff;
+  --no-image-moon: #f5e8b0;
+  --no-image-rain: #5486a8;
+  --no-image-lightning: #fff2a6;
+  --no-image-aircraft: #344b3c;
+  --no-image-vehicle: #b34f3e;
+  --no-image-road: #59645b;
+  --no-image-road-line: #f5e8b0;
 
   --badge-brown: #8a4b16;
   --badge-amber: #a64b00;
@@ -141,6 +148,13 @@
   --no-image-snow: #dce6ef;
   --no-image-cloud: #afc1d2;
   --no-image-star: #ffffff;
+  --no-image-moon: #f5e8b0;
+  --no-image-rain: #82bce0;
+  --no-image-lightning: #fff5ba;
+  --no-image-aircraft: #dbe8ee;
+  --no-image-vehicle: #f2a081;
+  --no-image-road: #1a2530;
+  --no-image-road-line: #b7c4cb;
 
   --badge-brown: #e6b98b;
   --badge-amber: #f6b26b;
