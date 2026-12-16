@@ -997,6 +997,16 @@ body {
 .no-image[data-weather='heavy-rain'] .ni-precipitation,
 .no-image[data-weather='showers'] .ni-precipitation,
 .no-image[data-weather='thunderstorm-rain'] .ni-precipitation { opacity: .72; }
+.no-image[data-weather='drizzle'] .ni-weather-cloud,
+.no-image[data-weather='rain'] .ni-weather-cloud,
+.no-image[data-weather='heavy-rain'] .ni-weather-cloud,
+.no-image[data-weather='showers'] .ni-weather-cloud,
+.no-image[data-weather='thunderstorm'] .ni-weather-cloud,
+.no-image[data-weather='thunderstorm-rain'] .ni-weather-cloud,
+.no-image[data-weather='snow'] .ni-weather-cloud,
+.no-image[data-weather='snow-heavy'] .ni-weather-cloud { opacity: .88; }
+.no-image[data-weather='thunderstorm'] .ni-weather-cloud,
+.no-image[data-weather='thunderstorm-rain'] .ni-weather-cloud { fill: var(--no-image-storm-cloud); }
 .no-image[data-weather='snow'] .ni-snowfall,
 .no-image[data-weather='snow-heavy'] .ni-snowfall { opacity: .85; }
 .no-image[data-weather='fog'] .ni-fog { opacity: .32; }

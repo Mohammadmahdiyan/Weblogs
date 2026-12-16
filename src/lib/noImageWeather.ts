@@ -10,8 +10,20 @@ export const RANDOM_WEATHER: readonly WeatherKind[] = [
   'snow', 'snow-heavy', 'showers', 'thunderstorm', 'thunderstorm-rain',
 ]
 
+const WEATHER_WEIGHTS: readonly [WeatherKind, number][] = [
+  ['clear', 34], ['partly-cloudy', 26], ['cloudy', 17], ['fog', 4], ['drizzle', 4], ['rain', 6],
+  ['heavy-rain', 1], ['snow', 2], ['snow-heavy', 0.5], ['showers', 3], ['thunderstorm', 1], ['thunderstorm-rain', 1.5],
+]
+
 export function randomWeather(random: () => number = Math.random): WeatherScene {
-  return { kind: RANDOM_WEATHER[Math.floor(random() * RANDOM_WEATHER.length)] ?? 'clear', isNight: new Date().getHours() < 6 || new Date().getHours() >= 19 }
+  const total = WEATHER_WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0)
+  let pick = random() * total
+  let kind: WeatherKind = 'clear'
+  for (const [candidate, weight] of WEATHER_WEIGHTS) {
+    pick -= weight
+    if (pick < 0) { kind = candidate; break }
+  }
+  return { kind, isNight: new Date().getHours() < 6 || new Date().getHours() >= 19 }
 }
 
 /** Maps the Open-Meteo WMO weather code to one of twelve illustrated scene types. */

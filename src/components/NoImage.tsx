@@ -168,13 +168,7 @@ export function NoImage({ className = '', loading = false }: { className?: strin
             </g>
             <g className="ni-meteor" stroke={color('star')} strokeWidth="2" strokeLinecap="round"><path d="M0 0l-48 24" /><path d="M0 0l-30 16" /></g>
             <g className="ni-meteor ni-meteor-late" stroke={color('star')} strokeWidth="1.5" strokeLinecap="round"><path d="M0 0l-38 19" /></g>
-            <circle cx="486" cy="104" r="44" fill={color('moon')} opacity=".96" />
-            <circle cx="500" cy="93" r="39" fill={color('sky')} opacity=".9" />
-            <g fill={color('sky')} opacity=".2">
-              <circle cx="472" cy="92" r="8" />
-              <circle cx="500" cy="118" r="6" />
-              <circle cx="494" cy="88" r="3.5" />
-            </g>
+            <circle cx="486" cy="104" r="34" fill={color('moon')} />
           </g>
 
           {/* ── what passes through the sky: clouds and crows, chosen at random, crossing very slowly */}
@@ -192,34 +186,35 @@ export function NoImage({ className = '', loading = false }: { className?: strin
           <g className="ni-weather-cloud" fill={color('cloud')} opacity=".72"><path d="M390 118c0-13 10-23 23-23 5-16 20-26 37-26 20 0 35 13 39 31 13 1 23 11 23 24H390z" /></g>
           {/* Weather effects: precipitation, fog and occasional lightning, selected from the local forecast. */}
           <g className="ni-precipitation" stroke={color('rain')} strokeWidth="2" strokeLinecap="round" opacity=".72">
-            {Array.from({ length: 28 }, (_, i) => <path key={i} className="ni-rain-drop" style={{ '--d': `${(i % 9) * -0.17}s` } as CSSProperties} d={`M${18 + (i * 47) % 620} ${55 + (i * 31) % 160}v${8 + (i % 3) * 4}`} />)}
+            {Array.from({ length: 18 }, (_, i) => <path key={i} className="ni-rain-drop" style={{ '--d': `${(i % 9) * -0.17}s` } as CSSProperties} d={`M${390 + (i % 9) * 13} ${139 + (i % 3) * 6}v${8 + (i % 3) * 4}`} />)}
           </g>
           <g className="ni-snowfall" fill={color('snow')} opacity=".85">
-            {Array.from({ length: 28 }, (_, i) => <circle key={i} className="ni-snowflake" style={{ '--d': `${(i % 12) * -0.35}s` } as CSSProperties} cx={15 + (i * 43) % 620} cy={40 + (i * 29) % 190} r={1.2 + (i % 3) * 0.7} />)}
+            {Array.from({ length: 18 }, (_, i) => <circle key={i} className="ni-snowflake" style={{ '--d': `${(i % 12) * -0.35}s` } as CSSProperties} cx={394 + (i % 9) * 13} cy={139 + (i % 3) * 6} r={1.2 + (i % 3) * 0.7} />)}
           </g>
           <rect className="ni-fog" x="0" y="150" width="640" height="105" fill={color('cloud')} />
           <path className="ni-lightning" d="m460 70-23 42h18l-14 31 39-48h-20l14-25z" fill={color('lightning')} />
 
           {aircraft.map((plane, index) => <g key={index} className="ni-aircraft" style={{ '--d': `${plane.delay}s`, '--y': `${plane.y}px` } as CSSProperties} fill={color('aircraft')}>
-            <path d="M0 7 22 0l-7 7 11 4-2 3-13-2-6 5-2-1 2-6-5-2z" />
+            <path d="M0 16 25 12 42 0h8l-7 13 27-2 13 5-13 5-27-2 7 13h-8L25 20z" />
           </g>)}
 
           {/* ── the land */}
           <path
-            d="M0 221c48-23 84-20 126-8 43-28 85-24 127-5 47-32 99-26 141-5 44-27 90-26 132-7 45-18 77-11 114 4v160H0z"
+            d="M0 236c46-24 91-23 133-4 35 16 54 13 83-7 48-33 104-30 151 1 36 24 59 17 92-1 47-26 91-17 128 2 19 10 34 13 53 7v126H0z"
             fill={color('hill-back')}
           />
           <path
-            d="M0 251c50-25 91-25 139-8 41-15 72-15 111 2 47-23 95-18 137 2 48-23 85-20 128 0 47-20 85-16 125-2v115H0z"
+            d="M0 269c35-17 66-25 101-14 32 10 53 28 89 16 44-15 69-35 119-22 42 11 61 30 100 19 44-13 66-35 114-21 47 13 69 29 117 13v100H0z"
             fill={color('hill-back')}
             opacity=".66"
           />
           {mountains.map((mountain, index) => {
             const peak = mountain.x + mountain.width / 2
             const base = 306 + (index % 2) * 22
+            const height = base - mountain.y
             return <g key={index}>
               <path d={`M${mountain.x} ${base} L${peak} ${mountain.y} L${mountain.x + mountain.width} ${base} Z`} fill={`url(#${id('mountain')})`} />
-              <path d={`M${peak - mountain.width * 0.13} ${mountain.y + mountain.height * 0.18} L${peak} ${mountain.y} L${peak + mountain.width * 0.14} ${mountain.y + mountain.height * 0.18} L${peak + mountain.width * 0.03} ${mountain.y + mountain.height * 0.16} L${peak} ${mountain.y + mountain.height * 0.24} L${peak - mountain.width * 0.04} ${mountain.y + mountain.height * 0.16} Z`} fill={color('snow')} opacity=".78" />
+              <path d={`M${peak - mountain.width * 0.12} ${mountain.y + height * 0.2} L${peak} ${mountain.y} L${peak + mountain.width * 0.12} ${mountain.y + height * 0.2} L${peak} ${mountain.y + height * 0.3} Z`} fill={color('snow')} opacity=".72" />
             </g>
           })}
 
