@@ -363,8 +363,8 @@ export function MarkdownEditor({
     if (!block) return
     const before = value.slice(0, block.end)
     const after = value.slice(block.end)
-    const separatorBefore = before && !before.endsWith('\\n') ? '\\n\\n' : ''
-    const separatorAfter = after && !/^[\\r\\n]/.test(after) ? '\\n\\n' : ''
+    const separatorBefore = before && !before.endsWith('\n') ? '\n\n' : ''
+    const separatorAfter = after && !/^[\r\n]/.test(after) ? '\n\n' : ''
     const inserted = 'متن جدید'
     const nextValue = `${before}${separatorBefore}${inserted}${separatorAfter}${after}`
     onChange(nextValue)
