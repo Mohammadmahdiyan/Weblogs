@@ -39,7 +39,10 @@
 
 [contenteditable="true"][data-placeholder]:empty::before {
   content: attr(data-placeholder);
+  display: block;
   color: var(--text-secondary);
+  direction: rtl;
+  text-align: right;
   pointer-events: none;
 }
 
