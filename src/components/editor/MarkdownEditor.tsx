@@ -365,12 +365,14 @@ export function MarkdownEditor({
     const after = value.slice(block.end)
     const separatorBefore = before && !before.endsWith('\n') ? '\n\n' : ''
     const separatorAfter = after && !/^[\r\n]/.test(after) ? '\n\n' : ''
-    const inserted = 'متن جدید'
+    const inserted = '\u200b'
     const nextValue = `${before}${separatorBefore}${inserted}${separatorAfter}${after}`
     onChange(nextValue)
-    const nextIndex = splitIntoBlocks(nextValue).findIndex((item) => item.text === inserted)
+    const nextBlocks = splitIntoBlocks(nextValue)
+    const nextIndex = nextBlocks.findIndex((item) => item.text === inserted)
     if (nextIndex < 0) return
     setActiveBlock(nextIndex)
+    setActiveSelection([nextBlocks[nextIndex].start, nextBlocks[nextIndex].end])
     requestAnimationFrame(() => {
       const editor = editableRefs.current.get(nextIndex)
       if (!editor) return
@@ -642,7 +644,7 @@ export function MarkdownEditor({
                           ویرایش عنوان و متن آکاردئون
                         </Button>
                         <Button type="button" variant="secondary" size="sm" onClick={() => addParagraphAfterBlock(index)} className="min-h-10">
-                          افزودن متن بعد از آکاردئون
+                          افزودن المان زیر آکاردئون
                         </Button>
                       </div>}
                     </div>
