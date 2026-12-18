@@ -358,6 +358,31 @@ export function MarkdownEditor({
     })
   }
 
+  function addParagraphAfterBlock(index: number) {
+    const block = blocks[index]
+    if (!block) return
+    const before = value.slice(0, block.end)
+    const after = value.slice(block.end)
+    const separatorBefore = before && !before.endsWith('\\n') ? '\\n\\n' : ''
+    const separatorAfter = after && !/^[\\r\\n]/.test(after) ? '\\n\\n' : ''
+    const inserted = 'متن جدید'
+    const nextValue = `${before}${separatorBefore}${inserted}${separatorAfter}${after}`
+    onChange(nextValue)
+    const nextIndex = splitIntoBlocks(nextValue).findIndex((item) => item.text === inserted)
+    if (nextIndex < 0) return
+    setActiveBlock(nextIndex)
+    requestAnimationFrame(() => {
+      const editor = editableRefs.current.get(nextIndex)
+      if (!editor) return
+      editor.focus()
+      const range = document.createRange()
+      range.selectNodeContents(editor)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+    })
+  }
+
   function insertTextAfter(index: number, text: string) {
     const block = value ? blocks[index] : undefined
     const insertion = block?.end ?? value.length
@@ -609,12 +634,17 @@ export function MarkdownEditor({
                   {hasStructuralDirectives ? (
                     <div className="min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] p-2">
                       <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={false} />
-                      {readAccordionItem(block.text) && <Button type="button" variant="ghost" size="sm" onClick={() => {
-                        const item = readAccordionItem(block.text)
-                        if (item) setAccordionDraft({ blockIndex: index, title: item.title, body: item.body })
-                      }} className="mt-2 min-h-10" icon={<Pencil aria-hidden="true" className="size-4" />}>
-                        ویرایش عنوان و متن آکاردئون
-                      </Button>}
+                      {readAccordionItem(block.text) && <div className="mt-2 flex flex-wrap gap-2">
+                        <Button type="button" variant="ghost" size="sm" onClick={() => {
+                          const item = readAccordionItem(block.text)
+                          if (item) setAccordionDraft({ blockIndex: index, title: item.title, body: item.body })
+                        }} className="min-h-10" icon={<Pencil aria-hidden="true" className="size-4" />}>
+                          ویرایش عنوان و متن آکاردئون
+                        </Button>
+                        <Button type="button" variant="secondary" size="sm" onClick={() => addParagraphAfterBlock(index)} className="min-h-10">
+                          افزودن متن بعد از آکاردئون
+                        </Button>
+                      </div>}
                     </div>
                   ) : <div
                     ref={(element) => {
