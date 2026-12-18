@@ -379,6 +379,7 @@ export function MarkdownEditor({
       editor.focus()
       const range = document.createRange()
       range.selectNodeContents(editor)
+      range.collapse(true)
       const selection = window.getSelection()
       selection?.removeAllRanges()
       selection?.addRange(range)
@@ -633,7 +634,26 @@ export function MarkdownEditor({
             return (
               <Fragment key={`${block.start}-${index}`}>
                 <div className="group relative">
-                  {hasStructuralDirectives ? (
+                  {block.text === '\u200b' ? (
+                    <div
+                      ref={(element) => {
+                        if (element) editableRefs.current.set(index, element)
+                        else editableRefs.current.delete(index)
+                      }}
+                      contentEditable
+                      suppressContentEditableWarning
+                      role="textbox"
+                      aria-label="المان تازه زیر آکاردئون"
+                      aria-multiline="true"
+                      data-placeholder="برای نوشتن یا افزودن المان اینجا تایپ کنید."
+                      onInput={(event) => updateBlock(index, serializeEditableHtml(event.currentTarget))}
+                      onPaste={(event) => handleEditablePaste(index, event)}
+                      onKeyDown={(event) => handleEditableKeyDown(index, event)}
+                      onFocus={() => { setActiveBlock(index); setToolbarTextarea(null) }}
+                      className="block min-h-12 w-full min-w-0 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-light)] bg-[var(--surface-alt)]/40 p-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)]"
+                      dir="auto"
+                    />
+                  ) : hasStructuralDirectives ? (
                     <div className="min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] p-2">
                       <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={false} />
                       {readAccordionItem(block.text) && <div className="mt-2 flex flex-wrap gap-2">
