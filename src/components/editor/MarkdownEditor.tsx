@@ -587,10 +587,31 @@ export function MarkdownEditor({
         )}
         <div className="article-lang grid gap-2" dir="rtl">
           {blocks.map((block: MarkdownBlock, index) => {
+            const hasStructuralDirectives = /(^|\n)\s*:::/m.test(block.text)
             return (
               <Fragment key={`${block.start}-${index}`}>
                 <div className="group relative">
-                  <div
+                  {hasStructuralDirectives ? (
+                    <textarea
+                      ref={(element) => {
+                        if (element) {
+                          blockRefs.current.set(index, element)
+                          resizeTextarea(element)
+                        } else blockRefs.current.delete(index)
+                      }}
+                      aria-label={`کد مارک‌داون بلوک ${index + 1}`}
+                      value={block.text}
+                      onChange={(event) => {
+                        updateBlock(index, event.currentTarget.value)
+                        resizeTextarea(event.currentTarget)
+                      }}
+                      onFocus={(event) => { setActiveBlock(index); setToolbarTextarea(event.currentTarget) }}
+                      onBlur={(event) => resizeTextarea(event.currentTarget)}
+                      className="block min-h-24 w-full min-w-0 resize-y rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3 font-mono text-sm leading-6 text-[var(--text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)]"
+                      dir="auto"
+                      spellCheck={false}
+                    />
+                  ) : <div
                     ref={(element) => {
                       if (element) editableRefs.current.set(index, element)
                       else editableRefs.current.delete(index)
@@ -612,7 +633,7 @@ export function MarkdownEditor({
                     dir="auto"
                   >
                     <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={activeBlock === index} />
-                  </div>
+                  </div>}
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                     <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-5" /></span>
                     <IconButton label="حذف بلوک" className="size-11 min-h-11 p-0" onClick={() => deleteBlock(index)}><Trash2 aria-hidden="true" className="size-5" /></IconButton>
