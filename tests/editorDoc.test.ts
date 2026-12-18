@@ -28,6 +28,12 @@ describe('plain text paste', () => {
     const escaped = escapePlainTextForMarkdown(pasted)
     expect(escaped).toBe('\\*\\*bold\\*\\* \\# heading \\[link\\]\\(url\\)')
   })
+
+  it('preserves numbered list markers when pasting numbered questions', () => {
+    const pasted = '1. حاصل ۴² چقدر است؟\n\n2. حاصل ۲³ چقدر است؟'
+    expect(escapePlainTextForMarkdown(pasted)).toBe('1. حاصل ۴² چقدر است؟\n\n2. حاصل ۲³ چقدر است؟')
+    expect(escapePlainTextForMarkdown('۱) سوال اول')).toBe('۱) سوال اول')
+  })
 })
 
 describe('folder names', () => {
