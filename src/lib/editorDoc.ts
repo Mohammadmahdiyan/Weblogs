@@ -405,5 +405,11 @@ export function sourceRangeForRenderedText(markdown: string, selected: string): 
 
 /** Escape pasted plain text so Markdown-looking input stays literal when rendered. */
 export function escapePlainTextForMarkdown(text: string): string {
-  return text.replace(/[\\`*_{}\x5B\x5D()#+.!|>~-]/g, '\\$&')
+  return text.split('\n').map((line) => {
+    const listMarker = /^(\s*(?:\d+|[۰-۹]+)[.)]\s+|\s*[-*+]\s+)/.exec(line)
+    if (!listMarker) return line.replace(/[\\`*_{}\x5B\x5D()#+.!|>~-]/g, '\\$&')
+    const marker = listMarker[0]
+    const content = line.slice(marker.length).replace(/[\\`*_{}\x5B\x5D()#+.!|>~-]/g, '\\$&')
+    return `${marker}${content}`
+  }).join('\n')
 }
