@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, Italic, MessageSquareQuote, Search, Strikethrough, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bold, Copy, GripVertical, Italic, MessageSquareQuote, Pencil, Search, Strikethrough, Trash2, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { splitIntoBlocks, type MarkdownBlock } from '../../lib/editorBlocks'
 import { escapePlainTextForMarkdown } from '../../lib/editorDoc'
@@ -60,6 +60,20 @@ function serializeEditableHtml(element: HTMLElement): string {
   return [...element.childNodes].map(serializeEditableNode).join('').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+function readAccordionItem(markdown: string): { title: string; body: string; openLine: number; closeLine: number; lines: string[] } | null {
+  const lines = markdown.split('\n')
+  const openLine = lines.findIndex((line) => /^\s*:{3,}item(?:\{|\s|$)/.test(line))
+  if (openLine < 0) return null
+  const closeLine = lines.findIndex((line, index) => index > openLine && /^\s*:{3,}\s*$/.test(line))
+  if (closeLine < 0) return null
+  const title = /title\s*=\s*(["'])(.*?)\1/.exec(lines[openLine])?.[2] ?? ''
+  return { title, body: lines.slice(openLine + 1, closeLine).join('\n'), openLine, closeLine, lines }
+}
+
+function escapeDirectiveAttribute(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ')
+}
+
 function resizeTextarea(textarea: HTMLTextAreaElement | null) {
   if (!textarea) return
   textarea.style.height = 'auto'
@@ -98,6 +112,7 @@ export function MarkdownEditor({
   const selectionRevision = 0
   const [dialog, setDialog] = useState<{ element: EditorElement; start: number; end: number; initialValues?: Record<string, string> } | null>(null)
   const [codeOpen, setCodeOpen] = useState(false)
+  const [accordionDraft, setAccordionDraft] = useState<{ blockIndex: number; title: string; body: string } | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
   const [selectedCode, setSelectedCode] = useState(0)
   const [hoveredBlock, setHoveredBlock] = useState<number | null>(null)
@@ -594,6 +609,12 @@ export function MarkdownEditor({
                   {hasStructuralDirectives ? (
                     <div className="min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] p-2">
                       <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={false} />
+                      {readAccordionItem(block.text) && <Button type="button" variant="ghost" size="sm" onClick={() => {
+                        const item = readAccordionItem(block.text)
+                        if (item) setAccordionDraft({ blockIndex: index, title: item.title, body: item.body })
+                      }} className="mt-2 min-h-10" icon={<Pencil aria-hidden="true" className="size-4" />}>
+                        ویرایش عنوان و متن آکاردئون
+                      </Button>}
                     </div>
                   ) : <div
                     ref={(element) => {
@@ -733,6 +754,43 @@ export function MarkdownEditor({
           }}
         />
       )}
+
+      <Modal title="ویرایش آکاردئون" open={accordionDraft !== null} onClose={() => setAccordionDraft(null)} className="max-w-3xl">
+        {accordionDraft && (
+          <div className="grid gap-4">
+            <label className="grid gap-1 text-sm font-semibold">
+              عنوان آکاردئون
+              <input value={accordionDraft.title} onChange={(event) => setAccordionDraft({ ...accordionDraft, title: event.target.value })} className={controlClassName} />
+            </label>
+            <label className="grid gap-1 text-sm font-semibold">
+              متن داخل آکاردئون
+              <textarea value={accordionDraft.body} onChange={(event) => setAccordionDraft({ ...accordionDraft, body: event.target.value })} rows={12} className={`${controlClassName} resize-y leading-7`} dir="auto" />
+              <span className="font-normal text-[var(--text-secondary)]">برای فهرست و تیترها می‌توانی از قالب‌بندی Markdown استفاده کنی.</span>
+            </label>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setAccordionDraft(null)}>انصراف</Button>
+              <Button type="button" onClick={() => {
+                const block = blocks[accordionDraft.blockIndex]
+                const item = block && readAccordionItem(block.text)
+                if (!block || !item) return
+                const lines = [...item.lines]
+                lines[item.openLine] = lines[item.openLine].replace(/^(\s*:{3,}item)(?:\{([^}]*)\})?/, (_match, directive: string, attributes = '') => {
+                  const safeTitle = escapeDirectiveAttribute(accordionDraft.title.trim())
+                  const nextAttributes = attributes
+                    ? /title\s*=\s*(["']).*?\1/.test(attributes)
+                      ? attributes.replace(/title\s*=\s*(["']).*?\1/, `title="${safeTitle}"`)
+                      : `${attributes} title="${safeTitle}"`
+                    : `title="${safeTitle}"`
+                  return `${directive}{${nextAttributes.trim()}}`
+                })
+                lines.splice(item.openLine + 1, item.closeLine - item.openLine - 1, ...accordionDraft.body.replace(/\r\n?/g, '\n').split('\n'))
+                updateBlock(accordionDraft.blockIndex, lines.join('\n'))
+                setAccordionDraft(null)
+              }}>ذخیره</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal title="نمایش کد" open={codeOpen} onClose={() => setCodeOpen(false)} className="max-w-3xl">
         {codeFiles && codeFiles.length > 1 && (
