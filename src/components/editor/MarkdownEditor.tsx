@@ -94,7 +94,6 @@ export function MarkdownEditor({
 }) {
   const [group, setGroup] = useState<GroupId>('text')
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
-  const [structuredEditBlock, setStructuredEditBlock] = useState<number | null>(null)
   const [activeSelection, setActiveSelection] = useState<[number, number]>([0, 0])
   const selectionRevision = 0
   const [dialog, setDialog] = useState<{ element: EditorElement; start: number; end: number; initialValues?: Record<string, string> } | null>(null)
@@ -592,32 +591,9 @@ export function MarkdownEditor({
             return (
               <Fragment key={`${block.start}-${index}`}>
                 <div className="group relative">
-                  {hasStructuralDirectives && structuredEditBlock === index ? (
-                    <textarea
-                      ref={(element) => {
-                        if (element) {
-                          blockRefs.current.set(index, element)
-                          resizeTextarea(element)
-                        } else blockRefs.current.delete(index)
-                      }}
-                      aria-label={`کد مارک‌داون بلوک ${index + 1}`}
-                      value={block.text}
-                      onChange={(event) => {
-                        updateBlock(index, event.currentTarget.value)
-                        resizeTextarea(event.currentTarget)
-                      }}
-                      onFocus={(event) => { setActiveBlock(index); setToolbarTextarea(event.currentTarget) }}
-                      onBlur={(event) => resizeTextarea(event.currentTarget)}
-                      className="block min-h-24 w-full min-w-0 resize-y rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface-alt)] p-3 font-mono text-sm leading-6 text-[var(--text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--info)]"
-                      dir="auto"
-                      spellCheck={false}
-                    />
-                  ) : hasStructuralDirectives ? (
+                  {hasStructuralDirectives ? (
                     <div className="min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] p-2">
                       <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={false} />
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setStructuredEditBlock(index)} className="mt-2 min-h-10">
-                        ویرایش محتوا
-                      </Button>
                     </div>
                   ) : <div
                     ref={(element) => {
@@ -643,7 +619,6 @@ export function MarkdownEditor({
                     <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={activeBlock === index} />
                   </div>}
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                    {structuredEditBlock === index && <IconButton label="بازگشت به پیش‌نمایش" className="size-11 min-h-11 p-0" onClick={() => setStructuredEditBlock(null)}><X aria-hidden="true" className="size-5" /></IconButton>}
                     <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-5" /></span>
                     <IconButton label="حذف بلوک" className="size-11 min-h-11 p-0" onClick={() => deleteBlock(index)}><Trash2 aria-hidden="true" className="size-5" /></IconButton>
                     <IconButton label="انتقال بلوک به بالا" disabled={index === 0} className="size-11 min-h-11 p-0" onClick={() => reorderBlock(index, -1)}><ArrowUp aria-hidden="true" className="size-5" /></IconButton>
