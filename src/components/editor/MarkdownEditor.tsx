@@ -656,17 +656,9 @@ export function MarkdownEditor({
                   ) : hasStructuralDirectives ? (
                     <div className="min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-light)] bg-[var(--surface)] p-2">
                       <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={false} />
-                      {readAccordionItem(block.text) && <div className="mt-2 flex flex-wrap gap-2">
-                        <Button type="button" variant="ghost" size="sm" onClick={() => {
-                          const item = readAccordionItem(block.text)
-                          if (item) setAccordionDraft({ blockIndex: index, title: item.title, body: item.body })
-                        }} className="min-h-10" icon={<Pencil aria-hidden="true" className="size-4" />}>
-                          ویرایش عنوان و متن آکاردئون
-                        </Button>
-                        <Button type="button" variant="secondary" size="sm" onClick={() => addParagraphAfterBlock(index)} className="min-h-10">
-                          افزودن المان زیر آکاردئون
-                        </Button>
-                      </div>}
+                      {readAccordionItem(block.text) && <Button type="button" variant="secondary" size="sm" onClick={() => addParagraphAfterBlock(index)} className="mt-2 min-h-10">
+                        افزودن المان زیر آکاردئون
+                      </Button>}
                     </div>
                   ) : <div
                     ref={(element) => {
@@ -692,6 +684,10 @@ export function MarkdownEditor({
                     <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={activeBlock === index} />
                   </div>}
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    {readAccordionItem(block.text) && <IconButton label="ویرایش عنوان و متن آکاردئون" className="size-11 min-h-11 p-0" onClick={() => {
+                      const item = readAccordionItem(block.text)
+                      if (item) setAccordionDraft({ blockIndex: index, title: item.title, body: item.body })
+                    }}><Pencil aria-hidden="true" className="size-5" /></IconButton>}
                     <span className="hidden items-center text-[var(--text-secondary)] sm:inline-flex" aria-hidden="true"><GripVertical className="size-5" /></span>
                     <IconButton label="حذف بلوک" className="size-11 min-h-11 p-0" onClick={() => deleteBlock(index)}><Trash2 aria-hidden="true" className="size-5" /></IconButton>
                     <IconButton label="انتقال بلوک به بالا" disabled={index === 0} className="size-11 min-h-11 p-0" onClick={() => reorderBlock(index, -1)}><ArrowUp aria-hidden="true" className="size-5" /></IconButton>
