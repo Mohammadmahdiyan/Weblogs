@@ -358,18 +358,16 @@ export function MarkdownEditor({
     })
   }
 
-  function addParagraphAfterBlock(index: number) {
-    const block = blocks[index]
-    if (!block) return
-    const before = value.slice(0, block.end)
-    const after = value.slice(block.end)
+  function addEmptyElementAt(offset: number) {
+    const before = value.slice(0, offset)
+    const after = value.slice(offset)
     const separatorBefore = before && !before.endsWith('\n') ? '\n\n' : ''
     const separatorAfter = after && !/^[\r\n]/.test(after) ? '\n\n' : ''
-    const inserted = '\u200b'
-    const nextValue = `${before}${separatorBefore}${inserted}${separatorAfter}${after}`
+    const marker = '\u200b'
+    const nextValue = `${before}${separatorBefore}${marker}${separatorAfter}${after}`
     onChange(nextValue)
     const nextBlocks = splitIntoBlocks(nextValue)
-    const nextIndex = nextBlocks.findIndex((item) => item.text === inserted)
+    const nextIndex = nextBlocks.findIndex((item) => item.text === marker)
     if (nextIndex < 0) return
     setActiveBlock(nextIndex)
     setActiveSelection([nextBlocks[nextIndex].start, nextBlocks[nextIndex].end])
@@ -384,6 +382,16 @@ export function MarkdownEditor({
       selection?.removeAllRanges()
       selection?.addRange(range)
     })
+  }
+
+  function addParagraphAfterBlock(index: number) {
+    const block = blocks[index]
+    if (block) addEmptyElementAt(block.end)
+  }
+
+  function addParagraphBeforeBlock(index: number) {
+    const block = blocks[index]
+    if (block) addEmptyElementAt(block.start)
   }
 
   function insertTextAfter(index: number, text: string) {
@@ -682,6 +690,7 @@ export function MarkdownEditor({
                     <RenderedBlock markdown={renderedBlocks[index]?.text ?? ''} frozen={activeBlock === index} />
                   </div>}
                   <div className="absolute end-1 top-1 z-10 flex -translate-y-1/2 gap-0.5 rounded-full border border-[var(--border-light)] bg-[var(--surface)] p-0.5 opacity-0 shadow-[var(--shadow-card)] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    {readAccordionItem(block.text) && <IconButton label="افزودن المان بالای آکاردئون" className="size-11 min-h-11 p-0" onClick={() => addParagraphBeforeBlock(index)}><ArrowUp aria-hidden="true" className="size-5" /></IconButton>}
                     {readAccordionItem(block.text) && <IconButton label="افزودن المان زیر آکاردئون" className="size-11 min-h-11 p-0" onClick={() => addParagraphAfterBlock(index)}><Plus aria-hidden="true" className="size-5" /></IconButton>}
                     {readAccordionItem(block.text) && <IconButton label="ویرایش عنوان و متن آکاردئون" className="size-11 min-h-11 p-0" onClick={() => {
                       const item = readAccordionItem(block.text)
